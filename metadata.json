@@ -1,0 +1,6 @@
+{
+  "name": "OMNIRADAR",
+  "description": "Universal Web Intelligence, Monitoring, Data Collection, and Automation Platform — local-first, cloud-ready, and security-hardened.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,32 @@
+# Dependencies & Virtual Environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Build Outputs
+dist/
+build/
+server.js
+
+# Persistent Local Data & Backups (NEVER commit personal data or SQLite DBs)
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+
+# Logs & IDE
+*.log
+.DS_Store
+Thumbs.db
+.vscode/*.log

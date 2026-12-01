@@ -1,0 +1,1720 @@
+For this project, I recommend building something considerably more ambitious than a conventional web scraper. Think of it as a complete, modular Web Intelligence and Automation Platform — a private intelligence engine that can collect, monitor, organize, compare, analyze, store, and deliver information from across the internet.
+
+It should be a real working application, not a frontend mockup. It should work locally on your Windows computer through VS Code immediately, support persistent local storage, and have an architecture that can later accommodate cloud storage, authentication, background workers, APIs, and notifications.
+
+One important decision: build the complete architecture now, implement everything that can work without paid services, and make external integrations configurable rather than pretending they work without credentials.
+
+Here is the single master prompt for Google AI Studio.
+
+ONE-SHOT MASTER BUILD PROMPT
+ Full-stack application
+ Local-first + cloud-ready
+
+PROJECT: OMNIRADAR — THE UNIVERSAL WEB INTELLIGENCE PLATFORM
+OMNIRADAR
+UNIVERSAL WEB INTELLIGENCE, MONITORING, DATA COLLECTION AND AUTOMATION PLATFORM
+MASTER INSTRUCTION — BUILD THE COMPLETE APPLICATION
+You are an elite multidisciplinary software engineering team with expertise in:
+- Python engineering.
+- Full-stack application development.
+- Web scraping and web crawling.
+- Browser automation.
+- Data extraction and processing.
+- Distributed systems.
+- Background task processing.
+- Database architecture.
+- API development.
+- Cybersecurity.
+- Frontend engineering.
+- UI/UX design.
+- Data visualization.
+- Infrastructure engineering.
+- Performance optimization.
+- Automated testing.
+- Software deployment.
+Your task is to design, engineer, implement, test, optimize, document, and deliver an exceptionally complete, professional-grade application named:
+OMNIRADAR
+A modular, extensible, intelligent web information collection and monitoring platform.
+
+This is not a simple web scraper.
+
+It is a complete personal and professional web intelligence system capable of monitoring websites, collecting publicly accessible information, extracting structured data, tracking changes, detecting new information, building datasets, organizing discoveries, generating alerts, and presenting everything through one sophisticated dashboard.
+
+I want you to build the actual working application, not a prototype, wireframe, demonstration, or collection of disconnected examples.
+
+You must implement the greatest possible amount of functionality within the available development environment.
+
+Take as much time and reasoning as necessary to plan, implement, verify, optimize, and refine the application. Do not rush. Do not sacrifice quality to generate code quickly.
+
+I want the most complete, reliable, polished, lightweight, secure, and maintainable version you can realistically build.
+
+Use your professional judgment to make all necessary technical and design decisions.
+
+Do not ask me unnecessary questions. Make sensible decisions independently.
+
+However, if a genuine external API, paid service, credential, or third-party integration is necessary, explicitly identify it, explain why it is needed, and ask me for the required configuration rather than inventing credentials or pretending the integration works.
+
+You should implement everything else that can be completed without that dependency.
+
+1. THE PRODUCT VISION
+Imagine having a personal assistant that watches the internet on your behalf.
+
+You tell it:
+- Monitor this product and tell me when its price drops.
+- Watch this website and tell me when its content changes.
+- Find new Python developer jobs across selected public job boards.
+- Monitor competitors' publicly available pricing pages.
+- Collect articles about a particular subject.
+- Track newly published research papers.
+- Monitor public government announcements.
+- Collect public product information.
+- Build structured datasets.
+- Monitor public RSS feeds.
+- Compare information from multiple websites.
+- Generate daily and weekly reports.
+- Notify me when something important happens.
+OMNIRADAR should make these activities manageable from one application.
+
+The fundamental engine must follow this cycle:
+
+FETCH → EXTRACT → NORMALIZE → STORE → COMPARE → DETECT → NOTIFY → REPEAT.
+
+This cycle must be reusable across different monitoring modules.
+
+The platform must have one shared underlying engine rather than dozens of unrelated scripts.
+
+Each monitoring module should use shared infrastructure and define only its own source configuration, extraction rules, monitoring conditions, and schedule.
+
+The architecture must make it straightforward to introduce additional monitoring modules in the future.
+2. CORE ENGINEERING PHILOSOPHY
+Build this application using the following principles:
+1. Clean, readable, maintainable code.
+2. Strong separation of concerns.
+3. Modular architecture.
+4. Minimal unnecessary dependencies.
+5. Local-first operation.
+6. Cloud-ready architecture.
+7. Security by design.
+8. Persistent data storage.
+9. Reliable background processing.
+10. Configurable integrations.
+11. Strong error handling.
+12. Comprehensive testing.
+13. Excellent documentation.
+14. Responsive user interface.
+15. Excellent performance.
+16. Easy local installation.
+17. Straightforward GitHub publishing.
+18. Straightforward deployment.
+19. Honest reporting of functionality.
+20. No unnecessary complexity.
+Do not build a giant monolithic script.
+
+Do not place the entire backend in one file.
+
+Do not put the entire frontend into one component.
+
+Do not duplicate the same fetching, parsing, scheduling, storage, and notification logic across modules.
+
+Build reusable services.
+
+Keep the architecture understandable to a developer who is still learning software engineering.
+
+Use professional engineering standards without introducing unnecessary architectural complexity.
+3. RECOMMENDED TECHNOLOGY STACK
+Use the following stack unless you have a technically justified reason to choose a better compatible alternative.
+Backend
+- Python 3.12 or a compatible currently supported Python version.
+- FastAPI.
+- Pydantic.
+- SQLAlchemy.
+- Alembic.
+- HTTPX.
+- BeautifulSoup4.
+- lxml.
+- feedparser.
+- Playwright for authorized browser automation when required.
+- APScheduler or an appropriate background scheduling solution.
+- Pytest.
+Database
+LOCAL:
+
+SQLite as the default database.
+
+PERSISTENT:
+
+A properly configured local SQLite database file that survives application restarts.
+
+FUTURE CLOUD:
+
+PostgreSQL compatibility through SQLAlchemy.
+
+Optional future integrations:
+- Supabase.
+- Managed PostgreSQL.
+- Cloud object storage.
+- Redis for distributed scheduling or queues when actually needed.
+Do not require PostgreSQL, Redis, Supabase, or any paid cloud service to start the local application.
+Frontend
+Use:
+- React.
+- TypeScript.
+- Vite.
+- Modern CSS.
+- Recharts for appropriate data visualization.
+- Lucide React icons.
+- A lightweight and maintainable component architecture.
+Use a reliable API communication layer.
+
+Use appropriate loading, error, empty, success, and disabled states.
+Development and Quality
+- Git.
+- GitHub.
+- ESLint.
+- Prettier.
+- TypeScript strict mode.
+- Pytest.
+- Vitest.
+- React Testing Library.
+- Playwright for suitable end-to-end tests.
+Use compatible stable dependencies and pin versions appropriately.
+
+Do not install libraries merely because they are popular.
+4. APPLICATION ARCHITECTURE
+Create a clean modular architecture.
+
+The system should contain these major layers:
+
+A. Presentation layer.
+B. API layer.
+C. Application services.
+D. Core collection engine.
+E. Extraction and parsing layer.
+F. Monitoring modules.
+G. Scheduling and background processing.
+H. Storage and persistence.
+I. Change detection.
+J. Notification delivery.
+K. Export and reporting.
+L. Configuration and integrations.
+
+Every layer should have a clearly defined responsibility.
+
+The core engine must not depend directly on individual monitoring modules.
+
+Monitoring modules must use shared services.
+
+The notification system must not be duplicated across modules.
+
+The storage system must provide a consistent interface.
+
+Keep the architecture extensible without overengineering it.
+5. THE SHARED COLLECTION ENGINE
+This is the heart of OMNIRADAR.
+
+Implement a reusable collection engine.
+
+Its responsibilities include:
+- Receiving a collection configuration.
+- Validating the configuration.
+- Checking whether a source is permitted.
+- Fetching publicly accessible content.
+- Handling timeouts.
+- Handling network failures.
+- Applying appropriate retries.
+- Respecting rate limits.
+- Parsing the response.
+- Extracting requested information.
+- Normalizing extracted values.
+- Calculating content fingerprints.
+- Checking for duplicates.
+- Storing observations.
+- Comparing observations with historical data.
+- Generating meaningful events.
+- Triggering appropriate notifications.
+- Recording execution statistics.
+Implement clear interfaces between these responsibilities.
+
+Every collection run must have an identifiable execution record.
+
+Record:
+- Start time.
+- Completion time.
+- Source.
+- Module.
+- Status.
+- Items discovered.
+- Items updated.
+- Items unchanged.
+- Errors.
+- Duration.
+Support execution statuses:
+- Pending.
+- Running.
+- Completed.
+- Partially completed.
+- Failed.
+- Cancelled.
+Do not allow one failed source to unnecessarily terminate unrelated monitoring tasks.
+6. SOURCE MANAGEMENT
+Users must be able to add and manage sources.
+
+A source represents a website, feed, API, or other permitted information source.
+
+Implement:
+- Add source.
+- Edit source.
+- Delete source.
+- Pause source.
+- Resume source.
+- Test source.
+- View source details.
+- View collection history.
+- View source health.
+- View last successful collection.
+- View last failure.
+- Configure extraction rules.
+- Configure collection intervals.
+Source types should include:
+1. Public HTML pages.
+2. RSS feeds.
+3. Atom feeds.
+4. Public JSON endpoints.
+5. Authorized APIs.
+6. Authorized browser-rendered pages.
+Do not assume every source supports every collection method.
+
+Detect unsupported sources and explain the reason.
+
+Provide clear source validation.
+
+Never pretend that a source is successfully monitored merely because its URL was saved.
+7. WEB FETCHING ENGINE
+Implement a professional, reusable fetching system.
+
+Use HTTPX for ordinary HTTP requests.
+
+Support:
+- GET requests.
+- Appropriate headers.
+- Connection timeouts.
+- Response timeouts.
+- Retry policies.
+- Exponential backoff.
+- Limited concurrency.
+- Request throttling.
+- Response size limits.
+- Redirect validation.
+- Content-type validation.
+- HTTP status handling.
+- Compression support.
+Use sensible defaults.
+
+Identify the application honestly using a configurable user-agent.
+
+Do not impersonate real users or attempt to disguise prohibited automated access.
+
+Do not implement CAPTCHA bypassing.
+
+Do not implement authentication bypassing.
+
+Do not rotate proxies to evade restrictions.
+
+If a website blocks automated access, explain the problem and suggest an official API or permitted alternative.
+
+Respect robots.txt and applicable website terms.
+
+Use browser automation only when permitted and necessary.
+8. EXTRACTION ENGINE
+Build reusable extraction methods.
+
+Support:
+- CSS selectors.
+- XPath.
+- HTML title extraction.
+- Meta descriptions.
+- Headings.
+- Paragraphs.
+- Links.
+- Images.
+- Tables.
+- Structured JSON.
+- RSS and Atom fields.
+- Selected attributes.
+- Custom extraction configurations.
+Allow users to specify what information should be extracted.
+
+For example:
+
+Website: A public product page.
+
+Extraction rules:
+- Product name.
+- Current price.
+- Availability.
+- Product URL.
+- Product image.
+Another example:
+
+Website: A public job board.
+
+Extraction rules:
+- Job title.
+- Employer.
+- Location.
+- Employment type.
+- Publication date.
+- Application URL.
+Another example:
+
+News feed:
+- Headline.
+- Summary.
+- Publication date.
+- Author, if available.
+- Article URL.
+Create a source testing interface that allows users to inspect extracted results before activating a monitoring task.
+
+Provide useful errors when selectors do not match anything.
+
+Never invent extracted data.
+
+Store extraction rules as validated configurations.
+9. DATA NORMALIZATION AND DEDUPLICATION
+This is extremely important.
+
+The same information may appear repeatedly.
+
+Do not store identical information as separate discoveries unnecessarily.
+
+Implement:
+- Stable item identifiers.
+- URL normalization.
+- Content hashing.
+- Duplicate detection.
+- Canonical URL handling where appropriate.
+- Normalized timestamps.
+- Consistent field naming.
+- Source attribution.
+- Historical observations.
+For example:
+
+If the same job listing appears during five consecutive collection runs, it should remain one job record with historical observations, not five unrelated jobs.
+
+If a product price changes, preserve the historical price observations.
+
+Never destroy historical information when a newer observation arrives.
+10. CHANGE DETECTION ENGINE
+Build a reusable change detection system.
+
+Support:
+- New item detection.
+- Changed content detection.
+- Removed item detection where reliable.
+- Price changes.
+- Availability changes.
+- Text changes.
+- Selected field changes.
+- New page sections.
+- Changed metadata.
+Compare the current observation with previous stored observations.
+
+Use meaningful comparison logic.
+
+Do not trigger alerts simply because timestamps, tracking parameters, advertisements, or irrelevant page elements changed.
+
+Allow users to configure ignored selectors and fields.
+
+For price tracking, store:
+- Previous price.
+- Current price.
+- Difference.
+- Percentage change.
+- Observation time.
+- Source URL.
+For website monitoring, store:
+- Previous content fingerprint.
+- Current content fingerprint.
+- Relevant changes.
+- Detection time.
+For job monitoring, detect genuinely new listings.
+
+Implement deduplication before sending notifications.
+11. SCHEDULING AND BACKGROUND EXECUTION
+Implement persistent monitoring schedules.
+
+Users should be able to select reasonable intervals, such as:
+- Every 5 minutes, where permitted.
+- Every 15 minutes.
+- Every 30 minutes.
+- Hourly.
+- Every 6 hours.
+- Daily.
+- Weekly.
+- Custom supported schedules.
+Apply minimum intervals and sensible safety limits.
+
+The scheduler must:
+- Run tasks in the background.
+- Track execution status.
+- Prevent duplicate overlapping executions.
+- Handle failures.
+- Retry appropriately.
+- Respect concurrency limits.
+- Record execution history.
+- Allow pause and resume.
+- Allow manual execution.
+- Allow cancellation where safe.
+IMPORTANT:
+
+The scheduler must not depend on an open browser tab.
+
+It must run on the backend.
+
+For local operation, the backend process must remain running.
+
+Clearly explain that monitoring cannot continue if the computer is shut down or the application process is stopped.
+
+For future cloud deployment, separate the scheduler and worker architecture so they can run independently.
+
+Do not rely on an in-memory scheduler as the only production scheduling mechanism if it creates duplicate jobs or unreliable execution across multiple workers.
+
+Use an appropriate persistent scheduling design.
+12. MONITORING MODULES
+Implement the following modules using the shared collection engine.
+
+Each module must be independent but reusable.
+MODULE A: PRICE TRACKER
+Monitor publicly available product prices.
+
+Features:
+- Add product URL.
+- Configure product selectors.
+- Extract product name.
+- Extract price.
+- Record historical prices.
+- Set target price.
+- Configure percentage-drop alerts.
+- Detect increases and decreases.
+- Track availability where available.
+- Display price history.
+- Display price charts.
+- Show current and previous prices.
+- Export price history.
+Do not pretend to access private retailer APIs.
+
+Do not invent prices.
+MODULE B: JOB MONITOR
+Monitor permitted public job sources.
+
+Features:
+- Job title extraction.
+- Employer extraction.
+- Location extraction.
+- Remote/on-site classification where available.
+- Publication date.
+- Application URL.
+- Keyword matching.
+- Location filters.
+- Experience filters where source data supports them.
+- Duplicate detection.
+- New job alerts.
+- Saved jobs.
+- Job history.
+Provide sample configurations that can be adapted to permitted sources.
+MODULE C: NEWS AND ARTICLE AGGREGATOR
+Support RSS, Atom, and permitted public article sources.
+
+Features:
+- Multiple sources.
+- Keyword filtering.
+- Topic categorization.
+- Duplicate detection.
+- Publication dates.
+- Article summaries from available source content.
+- Search.
+- Read/unread status.
+- Saved articles.
+- Daily digest preparation.
+- Export.
+Do not copy entire copyrighted articles into a public feed.
+
+Keep source attribution and original links.
+MODULE D: WEBSITE CHANGE MONITOR
+Monitor selected public pages.
+
+Features:
+- Page content snapshots.
+- Configurable selectors.
+- Content hashing.
+- Difference detection.
+- Change history.
+- Ignored sections.
+- Change notifications.
+- Manual comparison.
+Present changes in a readable before-and-after format.
+MODULE E: COMPETITOR MONITOR
+Monitor publicly available competitor information.
+
+Features:
+- Public pricing pages.
+- Public feature pages.
+- Public product descriptions.
+- Public announcements.
+- Selected page changes.
+- Historical comparisons.
+- Change summaries.
+Do not access private accounts or confidential information.
+MODULE F: SOCIAL AND COMMUNITY MONITOR
+Support official APIs and permitted public feeds.
+
+Possible sources:
+- Reddit through authorized API access.
+- Public RSS feeds.
+- Public community feeds.
+- Other officially supported integrations.
+Features:
+- Keyword tracking.
+- Selected community monitoring.
+- New post detection.
+- Engagement fields where officially available.
+- Trending-item identification.
+- Saved discoveries.
+Do not bypass authentication, rate limits, or platform restrictions.
+MODULE G: RESEARCH MONITOR
+Support public research sources and feeds.
+
+Features:
+- Topic monitoring.
+- Research paper discovery.
+- Publication dates.
+- Author information where available.
+- Abstract extraction.
+- Source links.
+- Keyword filters.
+- New publication alerts.
+- Exportable research datasets.
+MODULE H: DATASET BUILDER
+Build datasets from collected information.
+
+Features:
+- Select sources.
+- Select modules.
+- Select fields.
+- Apply filters.
+- Preview rows.
+- Remove duplicates.
+- Normalize fields.
+- Export CSV.
+- Export JSON.
+- Export Excel where supported.
+- Track dataset generation history.
+Do not silently discard records.
+
+Report skipped and invalid records.
+MODULE I: CUSTOM MONITOR
+This is one of the most important extensibility features.
+
+Allow users to define a custom monitoring task.
+
+They should be able to specify:
+- Name.
+- Description.
+- Source URL.
+- Source type.
+- Collection interval.
+- Extraction rules.
+- Fields.
+- Change detection rules.
+- Notification conditions.
+The system should use the shared engine to execute it.
+
+Do not require writing a new Python script for every new monitoring task.
+
+Use a safe, validated configuration system.
+
+Never execute arbitrary user-supplied Python or JavaScript.
+13. NOTIFICATION SYSTEM
+Build a shared notification service.
+
+Every module must use this same service.
+
+Implement the notification architecture with:
+- Notification event creation.
+- Delivery attempts.
+- Delivery statuses.
+- Retry logic.
+- Deduplication.
+- User preferences.
+- Notification history.
+Support these providers through adapters:
+1. In-app notifications.
+2. Telegram.
+3. Discord webhooks.
+4. Email.
+In-app notifications should work locally without external credentials.
+
+Telegram, Discord, and email should be configurable.
+
+If credentials are missing, show a clear setup status.
+
+Never display fake successful deliveries.
+
+Never hardcode secrets.
+
+For Telegram, support bot token and chat ID configuration through secure environment variables.
+
+For Discord, support a configurable webhook URL.
+
+For email, provide a provider abstraction and explain required SMTP or email service settings.
+
+Build a notification settings interface.
+14. REPORTING AND DIGESTS
+Implement:
+- Daily reports.
+- Weekly reports.
+- Collection summaries.
+- New discoveries.
+- Price movement summaries.
+- Job discovery summaries.
+- Website changes.
+- Source health.
+- Failed collection runs.
+- Dataset statistics.
+Create a useful dashboard overview.
+
+Allow users to filter reports by date and module.
+
+Export reports where practical.
+
+AI-generated summaries must be optional.
+
+Do not require an AI API to run the core application.
+
+If an AI provider is needed, ask for its API configuration.
+
+Do not invent AI summaries when no AI integration exists.
+
+Provide a non-AI summary mechanism using collected information.
+15. STORAGE AND DATABASE ARCHITECTURE
+The application must have real persistent storage.
+
+Do not use frontend localStorage as the primary database.
+
+Implement database models for:
+- Sources.
+- Monitoring tasks.
+- Modules.
+- Extraction configurations.
+- Collection runs.
+- Collected items.
+- Item observations.
+- Price history.
+- Change events.
+- Notifications.
+- Notification delivery attempts.
+- Saved items.
+- User preferences.
+- Schedules.
+- Dataset exports.
+- Application settings.
+Use appropriate primary keys, foreign keys, indexes, timestamps, and constraints.
+
+Use Alembic migrations.
+
+Support SQLite locally.
+
+Keep PostgreSQL compatibility in mind.
+
+Use database transactions where appropriate.
+
+Implement backup and restore mechanisms.
+
+Allow users to export their data.
+
+Provide a clear data directory.
+
+Do not store persistent application data inside a temporary directory.
+
+Do not overwrite existing user data during application updates.
+16. AUTHENTICATION AND MULTI-USER READINESS
+Authentication may not be fully configurable in the current environment.
+
+Nevertheless, design the architecture to support it properly.
+
+Create:
+- Authentication service interface.
+- User model.
+- User ownership relationships.
+- Permission structure.
+- Session architecture.
+- Password hashing integration.
+- Authorization dependencies.
+- User-specific resource access.
+For a local-first initial version, allow an explicitly configured single-user mode.
+
+Make it clear that local single-user mode is not equivalent to production multi-user authentication.
+
+Do not invent a login screen that provides fake security.
+
+Do not store plaintext passwords.
+
+Do not expose user data across accounts.
+
+Future authentication providers should be replaceable without rewriting the entire application.
+
+Potential future integrations:
+- Supabase Auth.
+- Firebase Authentication.
+- OAuth providers.
+Ask me for credentials only when an actual external integration is required.
+17. API ARCHITECTURE
+Create a documented REST API.
+
+Use FastAPI.
+
+Organize endpoints logically.
+
+Examples:
+
+/api/health
+
+/api/sources
+
+/api/tasks
+
+/api/modules
+
+/api/runs
+
+/api/items
+
+/api/changes
+
+/api/notifications
+
+/api/exports
+
+/api/settings
+
+/api/reports
+
+/api/analytics
+
+Implement:
+- Request validation.
+- Response schemas.
+- Pagination.
+- Filtering.
+- Sorting.
+- Consistent errors.
+- Appropriate HTTP status codes.
+- Authentication-ready dependencies.
+- Authorization checks.
+- Rate limiting where appropriate.
+Provide API documentation through OpenAPI/Swagger.
+
+Do not expose internal credentials.
+
+Do not allow arbitrary URL fetching through an unrestricted endpoint.
+18. SECURITY — HIGHEST PRIORITY
+Security must be treated as a foundational requirement, not something added at the end.
+
+The platform will fetch URLs supplied by users. This creates significant security risks.
+
+Pay particular attention to Server-Side Request Forgery (SSRF).
+
+Implement a secure URL validation layer.
+
+Block requests to:
+- Localhost.
+- Loopback addresses.
+- Private IPv4 ranges.
+- Private IPv6 ranges.
+- Link-local addresses.
+- Cloud metadata endpoints.
+- Internal network destinations.
+- Disallowed schemes.
+Validate DNS resolutions.
+
+Revalidate redirect destinations.
+
+Prevent redirect-based access to restricted internal addresses.
+
+Use allowlists and configurable source policies where appropriate.
+
+Additional security requirements:
+- Prevent SQL injection through parameterized ORM operations.
+- Validate all incoming data.
+- Restrict response sizes.
+- Prevent path traversal.
+- Prevent arbitrary code execution.
+- Avoid unsafe deserialization.
+- Avoid command injection.
+- Protect against cross-site scripting.
+- Configure CORS narrowly.
+- Protect administrative endpoints.
+- Keep secrets out of source code.
+- Never commit .env files.
+- Use secure password hashing when authentication is enabled.
+- Apply rate limiting to sensitive endpoints.
+- Avoid exposing stack traces in production.
+- Keep dependencies updated.
+- Audit dependencies.
+- Use HTTPS in production.
+- Configure security headers.
+- Restrict outbound requests.
+- Log security-relevant events.
+- Avoid collecting unnecessary personal information.
+The scraper must not be an unrestricted open proxy.
+
+The system must not be designed to bypass CAPTCHAs, access controls, login protections, or website restrictions.
+
+Provide a clear security policy and responsible-use documentation.
+19. RESPONSIBLE COLLECTION AND LEGAL COMPLIANCE
+Implement responsible collection by default.
+
+Before monitoring a source:
+- Validate its URL.
+- Check robots.txt where applicable.
+- Respect applicable website terms.
+- Prefer official APIs.
+- Apply polite request intervals.
+- Identify the application.
+- Respect rate limits.
+- Back off on repeated errors.
+- Stop or pause when access is denied.
+Do not attempt to defeat anti-bot protections.
+
+Do not bypass authentication.
+
+Do not scrape personal information without an appropriate lawful basis.
+
+Do not collect sensitive personal data.
+
+Do not facilitate mass harvesting of personal information.
+
+Respect copyright and licensing.
+
+Keep attribution and original source links.
+
+Provide clear user-facing warnings where necessary.
+20. PROFESSIONAL DASHBOARD DESIGN
+The dashboard must be visually exceptional.
+
+Do not build a generic admin template.
+
+Create an original, premium, sophisticated data-intelligence interface.
+
+The design should communicate:
+- Precision.
+- Intelligence.
+- Clarity.
+- Reliability.
+- Control.
+- Technical sophistication.
+Visual direction:
+
+A refined dark-first interface with a carefully controlled accent palette.
+
+Use:
+- Deep neutral backgrounds.
+- Sophisticated cards.
+- Subtle borders.
+- Carefully selected gradients.
+- Clean typography.
+- Excellent spacing.
+- Beautiful charts.
+- Minimal iconography.
+- Consistent interaction states.
+- Subtle transitions.
+Avoid:
+- Excessive neon.
+- Excessive glow.
+- Excessive glassmorphism.
+- Overcrowded dashboards.
+- Unnecessary animations.
+- Giant decorative headings.
+- Random gradients.
+- Excessive cards.
+- Tiny unreadable text.
+Every component must serve a functional purpose.
+
+Make the interface responsive and usable on desktop, laptop, tablet, and mobile.
+Main navigation
+Create a logical sidebar or responsive navigation system containing:
+- Overview.
+- Sources.
+- Monitoring Tasks.
+- Price Tracker.
+- Job Monitor.
+- News.
+- Website Changes.
+- Competitors.
+- Research.
+- Custom Monitor.
+- Data Explorer.
+- Datasets.
+- Notifications.
+- Reports.
+- Integrations.
+- Settings.
+Do not create separate disconnected applications for these sections.
+
+They must all use the same underlying platform.
+21. OVERVIEW DASHBOARD
+The home dashboard should show meaningful information.
+
+Include:
+- Total active sources.
+- Active monitoring tasks.
+- Successful collection runs.
+- Failed collection runs.
+- New discoveries.
+- Detected changes.
+- Pending notifications.
+- Recent activity.
+- Collection success rate.
+- Source health.
+- Recent price changes.
+- Recent job discoveries.
+- Recent articles.
+- Monitoring schedule.
+Use real database data.
+
+Do not display invented statistics.
+
+If no data exists, show an excellent empty state explaining how to get started.
+
+Provide useful quick actions.
+22. SOURCE MANAGEMENT INTERFACE
+Create a complete source management experience.
+
+Users should be able to:
+- Add a source.
+- Select its type.
+- Configure extraction.
+- Test extraction.
+- Preview results.
+- Activate monitoring.
+- Pause monitoring.
+- Edit configuration.
+- Delete a source.
+- Inspect execution history.
+Use accessible dialogs, forms, and validation.
+
+Show useful errors.
+
+Make source testing safe.
+
+Do not execute unrestricted requests from the browser.
+
+All fetching should happen through the backend's secure collection service.
+23. DATA EXPLORER
+Build a dedicated interface for collected information.
+
+Features:
+- Search.
+- Filtering.
+- Sorting.
+- Pagination.
+- Date ranges.
+- Source filtering.
+- Module filtering.
+- Item details.
+- Historical observations.
+- Change history.
+- Saved items.
+- Bulk export.
+Display data in clean tables with responsive alternatives.
+
+Make large datasets manageable.
+
+Avoid loading thousands of records into the browser at once.
+24. ANALYTICS AND VISUALIZATION
+Implement useful visualizations.
+
+Examples:
+- Price history.
+- Collection activity over time.
+- New discoveries per day.
+- Source success rates.
+- Module activity.
+- Change frequency.
+- Job discoveries.
+- Notification history.
+Charts must use actual stored information.
+
+Handle empty datasets.
+
+Ensure charts remain readable on smaller screens.
+
+Do not create meaningless charts just to fill space.
+25. EXPORT AND BACKUP
+Implement reliable export capabilities.
+
+Support:
+- CSV.
+- JSON.
+- Excel where appropriate.
+Provide:
+- Filtered exports.
+- Module exports.
+- Source exports.
+- Complete data exports where practical.
+- Dataset export history.
+- Database backup.
+- Database restoration with validation.
+Prevent accidental overwriting of backups.
+
+Validate uploaded restoration files before applying them.
+
+Clearly explain that backups should be stored separately from the primary database.
+26. INTEGRATION ARCHITECTURE
+Create a dedicated integrations system.
+
+Support configurable providers.
+
+Possible integrations:
+- Telegram.
+- Discord.
+- Email.
+- Supabase.
+- PostgreSQL.
+- Redis.
+- AI providers.
+- Official public APIs.
+Build provider interfaces and configuration screens.
+
+Do not require every integration to be active.
+
+The application must remain fully usable without optional integrations.
+
+Display integration statuses honestly:
+- Not configured.
+- Configured.
+- Connected.
+- Error.
+- Disabled.
+Never pretend an integration is connected without testing it.
+27. LOCAL-FIRST OPERATION
+This is a mandatory requirement.
+
+I use Windows and VS Code.
+
+I want to clone or download the project, install dependencies, configure only what is necessary, and start working locally.
+
+The application must not require a cloud account to run.
+
+Implement:
+- Local SQLite database.
+- Local persistent storage.
+- Local backend.
+- Local frontend.
+- Background scheduling.
+- Local API.
+- Local dashboard.
+Provide an easy development startup process.
+
+Prefer a simple documented command or startup script.
+
+Include Windows PowerShell support.
+
+Provide:
+- Windows installation instructions.
+- VS Code setup instructions.
+- Python environment instructions.
+- Node.js setup instructions.
+- Dependency installation.
+- Environment configuration.
+- Database initialization.
+- Development startup.
+- Testing commands.
+The application should be easy to stop and restart.
+
+Data must remain available after restarting.
+
+The user should not need to understand Docker to get started.
+
+Docker may be provided as an optional deployment method.
+28. CLOUD-READY ARCHITECTURE
+Although local operation is the first priority, design the application for future cloud deployment.
+
+Do not tightly couple business logic to SQLite.
+
+Use environment-based configuration.
+
+Use a database abstraction through SQLAlchemy.
+
+Allow PostgreSQL configuration later.
+
+Keep background workers separate from the web interface.
+
+Design storage interfaces that can later support object storage.
+
+Use stateless API design where appropriate.
+
+Document which parts can run on serverless platforms and which require persistent background processes.
+
+IMPORTANT DEPLOYMENT REALITY:
+
+Vercel and Netlify are primarily frontend/serverless hosting platforms.
+
+A continuous Python scheduler, browser automation worker, and persistent local SQLite database should not be assumed to work reliably inside their serverless environments.
+
+Therefore:
+- Make the React frontend deployable to Vercel or Netlify.
+- Keep the Python backend independently deployable.
+- Support a future managed PostgreSQL database.
+- Support an independently hosted worker process.
+- Keep the API URL configurable.
+- Document the required environment variables.
+- Provide a practical deployment architecture.
+Do not force the entire system into an unsuitable serverless deployment model.
+
+Provide an optional local full-stack deployment and a separate cloud deployment strategy.
+29. ENVIRONMENT CONFIGURATION
+Create a complete .env.example.
+
+Include only configuration names and safe placeholders.
+
+Examples:
+
+DATABASE_URL
+APP_ENV
+API_HOST
+API_PORT
+FRONTEND_ORIGIN
+SECRET_KEY
+TELEGRAM_BOT_TOKEN
+TELEGRAM_CHAT_ID
+DISCORD_WEBHOOK_URL
+SMTP_HOST
+SMTP_PORT
+SMTP_USERNAME
+SMTP_PASSWORD
+EMAIL_FROM
+REDIS_URL
+AI_PROVIDER
+AI_API_KEY
+
+Only implement variables that are actually used.
+
+Do not require unused credentials.
+
+Do not commit real .env files.
+
+Provide clear explanations of each setting.
+
+Use secure defaults.
+30. ERROR HANDLING AND LOGGING
+Implement a professional error-handling system.
+
+Handle:
+- Network errors.
+- Invalid URLs.
+- Blocked sources.
+- Missing selectors.
+- Parsing errors.
+- Database errors.
+- Scheduler errors.
+- Notification failures.
+- Export errors.
+- Invalid configuration.
+- Authentication errors.
+- Unexpected application errors.
+Use structured logging.
+
+Include:
+- Timestamp.
+- Severity.
+- Module.
+- Source.
+- Execution ID.
+- Error category.
+Do not log secrets.
+
+Do not log sensitive user data unnecessarily.
+
+Do not expose internal stack traces in production.
+
+The dashboard should display understandable errors.
+
+Provide actionable suggestions where possible.
+31. PERFORMANCE OPTIMIZATION
+The application must remain lightweight.
+
+Do not confuse sophistication with unnecessary complexity.
+
+Optimize both frontend and backend.
+
+Frontend:
+- Lazy-load routes.
+- Split code.
+- Minimize dependencies.
+- Avoid unnecessary re-renders.
+- Paginate large datasets.
+- Optimize charts.
+- Optimize images.
+- Use efficient state management.
+- Avoid excessive animations.
+- Avoid unnecessarily large bundles.
+Backend:
+- Use asynchronous HTTP operations appropriately.
+- Reuse HTTP clients.
+- Limit concurrency.
+- Use connection pooling where appropriate.
+- Use database indexes.
+- Avoid N+1 database queries.
+- Process large exports efficiently.
+- Limit memory usage.
+- Use pagination.
+- Use background execution for long-running tasks.
+Do not load the entire database into memory.
+
+Do not block API requests with long-running scraping operations.
+
+Provide a task execution model that allows the interface to remain responsive.
+
+Measure performance rather than making unsupported claims.
+32. TESTING
+Testing is mandatory.
+
+Write meaningful automated tests.
+
+Backend:
+- Configuration tests.
+- URL validation tests.
+- SSRF protection tests.
+- Fetching tests.
+- Parsing tests.
+- Normalization tests.
+- Deduplication tests.
+- Change detection tests.
+- Database tests.
+- Scheduling tests.
+- Notification tests.
+- API tests.
+- Export tests.
+Frontend:
+- Component tests.
+- Navigation tests.
+- Form validation tests.
+- API error handling.
+- Loading states.
+- Empty states.
+- Responsive behavior.
+- Accessibility basics.
+Integration:
+- Add source.
+- Test source.
+- Extract information.
+- Store information.
+- Run again.
+- Detect duplicate records.
+- Detect changes.
+- Generate notification.
+- Export data.
+Use mock HTTP responses for automated tests.
+
+Do not depend on external websites being available during normal automated tests.
+
+Test the production build.
+
+Fix actual errors.
+
+Do not disable tests to make the project appear successful.
+33. DOCUMENTATION — EXTREMELY IMPORTANT
+Create an exceptionally detailed README.md.
+
+The README must be written as though explaining the application to a beginner who has never built a full-stack application.
+
+Include:
+1. Project introduction.
+2. What OMNIRADAR does.
+3. Main capabilities.
+4. How the system works.
+5. Architecture overview.
+6. Technology stack.
+7. Folder structure.
+8. Prerequisites.
+9. Windows installation.
+10. VS Code setup.
+11. Python setup.
+12. Virtual environment setup.
+13. Backend installation.
+14. Frontend installation.
+15. Environment configuration.
+16. Database initialization.
+17. Database migrations.
+18. Running the backend.
+19. Running the frontend.
+20. Running the complete application.
+21. Running tests.
+22. Building for production.
+23. Adding a source.
+24. Configuring extraction.
+25. Creating monitoring tasks.
+26. Configuring schedules.
+27. Understanding collection history.
+28. Configuring notifications.
+29. Exporting datasets.
+30. Backing up data.
+31. Restoring data.
+32. Security considerations.
+33. Legal and ethical collection guidelines.
+34. Common errors and solutions.
+35. Troubleshooting.
+36. Deployment to Vercel.
+37. Deployment to Netlify.
+38. Backend deployment options.
+39. Cloud database configuration.
+40. Future extension guide.
+41. API documentation.
+42. License.
+43. Contribution guidelines.
+Include actual commands.
+
+Do not write commands that do not exist.
+
+Verify that documented commands match the implemented project.
+
+Also create:
+- CONTRIBUTING.md.
+- SECURITY.md.
+- LICENSE.
+- .gitignore.
+- .env.example.
+34. GITHUB READINESS
+The project must be suitable for publishing as a professional GitHub repository.
+
+Ensure:
+- Clean folder structure.
+- Meaningful commit-friendly organization.
+- No credentials.
+- No local database containing private information.
+- No generated caches.
+- No unnecessary binaries.
+- No temporary files.
+- No node_modules.
+- No Python virtual environment.
+- No secrets.
+- No personal data.
+Provide a proper README.
+
+Provide a license.
+
+Provide a useful .gitignore.
+
+Provide clear setup instructions.
+
+Include example source configurations that are safe and permitted.
+
+Do not include fabricated usage statistics or fake screenshots.
+35. USER EXPERIENCE DETAILS
+Every visible interface must be implemented carefully.
+
+Provide:
+- Loading indicators.
+- Skeleton states where useful.
+- Empty states.
+- Success feedback.
+- Error feedback.
+- Confirmation dialogs.
+- Form validation.
+- Search.
+- Filtering.
+- Pagination.
+- Tooltips where useful.
+- Responsive navigation.
+- Accessible controls.
+Avoid dead buttons.
+
+Avoid fake charts.
+
+Avoid dummy integrations.
+
+Avoid misleading status indicators.
+
+Every button must have a working action.
+
+Every form must validate.
+
+Every page must have a clear purpose.
+36. THE FINISHED PRODUCT SHOULD FEEL LIKE THIS
+When the user opens OMNIRADAR, they should see a professional application that feels like a real software product.
+
+They should be able to:
+1. Open the dashboard.
+2. Add a permitted public source.
+3. Test its connection.
+4. Configure extraction rules.
+5. Preview extracted data.
+6. Create a monitoring task.
+7. Choose a schedule.
+8. Start monitoring.
+9. See the task execute in the background.
+10. View collected information.
+11. See duplicate records handled correctly.
+12. Detect changes.
+13. Receive in-app notifications.
+14. Configure external notification services.
+15. View historical data.
+16. Search and filter discoveries.
+17. Generate datasets.
+18. Export CSV and JSON.
+19. View reports.
+20. Back up their data.
+All these workflows must be connected to real backend functionality and persistent storage.
+37. IMPORTANT DEVELOPMENT INSTRUCTIONS
+You must build the application as a complete project, not merely provide a plan.
+
+Unlike a staged project, I want you to implement the entire application in this one development assignment.
+
+Do not stop after creating a folder structure.
+
+Do not stop after generating a dashboard.
+
+Do not stop after building a scraper example.
+
+Do not stop after implementing the API.
+
+Implement the complete system to the greatest realistic extent possible.
+
+Use your available file-generation and coding capabilities.
+
+Inspect the generated project.
+
+Run the code.
+
+Install dependencies where the environment permits.
+
+Run backend tests.
+
+Run frontend tests.
+
+Run linting.
+
+Run type checking.
+
+Run production builds.
+
+Fix the errors you actually encounter.
+
+Do not report successful checks unless they were actually executed.
+
+If an external service requires my credentials, finish the integration architecture and configuration interface, explain what remains, and continue implementing all unrelated features.
+
+If a feature cannot be completed because of an unavailable external dependency, clearly distinguish the implemented portion from the pending integration.
+
+Do not replace real functionality with fake data.
+
+Do not generate unnecessary files.
+
+Do not overwrite working files without inspecting them.
+
+Do not use insecure shortcuts.
+
+Do not sacrifice code quality for speed.
+38. REQUIRED FINAL DELIVERABLES
+I expect an actual complete project containing:
+1. Working React frontend.
+2. Working Python backend.
+3. Persistent SQLite database.
+4. Database models.
+5. Database migrations.
+6. Shared collection engine.
+7. Fetching engine.
+8. Extraction engine.
+9. Deduplication.
+10. Change detection.
+11. Background scheduler.
+12. Monitoring modules.
+13. Notification service.
+14. REST API.
+15. Data explorer.
+16. Analytics.
+17. CSV export.
+18. JSON export.
+19. Backup and restore.
+20. Integration configuration.
+21. Security protections.
+22. Automated tests.
+23. Responsive dashboard.
+24. Vercel deployment configuration.
+25. Netlify deployment configuration.
+26. Environment templates.
+27. Comprehensive README.
+28. SECURITY.md.
+29. CONTRIBUTING.md.
+30. LICENSE.
+31. .gitignore.
+Provide all source files.
+
+Provide the exact commands to run the application locally on Windows through VS Code.
+
+Provide the exact commands to run the tests.
+
+Provide the exact commands to build the frontend.
+
+Provide instructions for deploying the frontend and independently hosting the backend and worker.
+39. FINAL QUALITY GATE
+Before considering the work complete, inspect the entire project against these requirements.
+
+Check:
+- Does the application start?
+- Does the frontend connect to the backend?
+- Does the backend connect to SQLite?
+- Does data persist after restarting?
+- Can users add sources?
+- Can sources be tested?
+- Does extraction work?
+- Does deduplication work?
+- Does change detection work?
+- Does scheduling work while the backend is running?
+- Do notifications work in-app?
+- Are external integrations honestly represented?
+- Does export produce valid files?
+- Do backups work?
+- Are security checks implemented?
+- Are tests passing?
+- Does the frontend build?
+- Is the API documented?
+- Is the README accurate?
+- Is the project suitable for GitHub?
+- Is the deployment configuration correct?
+Fix discovered issues.
+
+Report remaining limitations honestly.
+
+Do not claim perfection or zero bugs without evidence.
+
+The objective is to minimize errors through disciplined engineering and verification.
+40. FINAL COMMAND
+Build OMNIRADAR as a genuinely useful, professional, extensible web intelligence platform.
+
+Make it powerful without making it unnecessarily complicated.
+
+Make it sophisticated without making it heavy.
+
+Make it secure from the beginning.
+
+Make local operation effortless.
+
+Make cloud expansion possible.
+
+Make the interface exceptionally polished.
+
+Make the architecture reusable.
+
+Make the documentation comprehensive.
+
+Make every implemented feature real.
+
+Take as much time as the available environment allows to deliver the most complete and carefully engineered result possible.
+
+Do not simply explain what you would build.
+
+BUILD IT.
+
+Start by inspecting the available development environment, then create the project, implement the application, test it, fix errors, and deliver the complete working source code and documentation.
+
+If you require an API key or external credential, ask me specifically for it. Do not invent one, and do not allow missing optional credentials to prevent the rest of the application from being completed.
+
+The final application must be ready for immediate local development in Windows VS Code, professional GitHub publication, and straightforward production deployment using the documented architecture.
+
+
+
+
+
+Important technical decisions I've made for this project
+These are deliberate decisions, not just stylistic preferences.
+1. The application should be local-first, not cloud-dependent
+Your initial setup
+React + Vite
+
+Dashboard
+
+
+FastAPI
+
+Backend and API
+
+
+SQLite
+
+Persistent database
+
+
+Python workers
+
+Background monitoring
+
+
+
+
+You do not initially need:
+- Supabase.
+- Redis.
+- Paid APIs.
+- Paid proxy services.
+- Cloud hosting.
+- An AI subscription.
+
+You can start locally and introduce those services when genuinely needed.
+2. Understand the deployment architecture
+One important thing: Vercel and Netlify should host the frontend, but the continuously running Python monitoring engine should have its own suitable hosting environment.
+
+
+
+
+
+
+
+
+slideshare.net
+
+
+Component	Initial hosting	Future hosting
+React dashboard	Local	Vercel / Netlify
+FastAPI backend	Local	Python-compatible host
+Database	SQLite	PostgreSQL
+Scheduler	Local Python process	Background worker
+Data storage	Local disk	Cloud object storage
+Notifications	In-app	Telegram, Discord, email
+
+This avoids a major architectural mistake: trying to run a permanent monitoring scheduler inside a serverless frontend hosting environment.
+3. One additional feature I would prioritize
+Build a visual extraction rule builder.
+
+Rather than requiring you to understand CSS selectors immediately, imagine opening a source configuration screen, entering a public website URL, testing it, and configuring which fields you want to extract.
+
+For example:
+Example: Create a product monitor
+Website URLhttps://example.com/product
+
+
+
+Fields to collect
+Product name Configured
+
+
+Current price Configured
+
+
+Availability Configured
+
+
+Product image Optional
+
+
+
+Monitoring condition
+
+Example configuration
+
+Alert when price falls below $450.
+
+The same engine can power hundreds of different monitoring configurations.
+
+This is what will make OMNIRADAR genuinely reusable instead of becoming a collection of unrelated scraping tools.
