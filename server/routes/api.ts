@@ -1,4 +1,4 @@
-import express, { type Request, type Response } from 'express';
+import express, { type NextFunction, type Request, type Response } from 'express';
 import { config } from '../config.ts';
 import { getDb } from '../db/database.ts';
 import { executeCollectionRun } from '../engine/collector.ts';
@@ -97,6 +97,19 @@ function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
   }
 }
 
+function asyncHandler(
+  fn: (req: Request, res: Response, next: NextFunction) => unknown | Promise<unknown>
+) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    Promise.resolve(fn(req, res, next)).catch(next);
+  };
+}
+
+function parsePositiveId(raw: string): number | null {
+  const n = Number(raw);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
 export function createApiRouter() {
   const router = express.Router();
 
@@ -131,26 +144,39 @@ export function createApiRouter() {
 
   router.get('/overview', (_req: Request, res: Response) => {
     const db = getDb();
-    const activeSources = (
-      db.prepare(`SELECT COUNT(*) AS c FROM sources WHERE status = 'active'`).get() as { c: number }
-    ).c;
-    const totalSources = (db.prepare(`SELECT COUNT(*) AS c FROM sources`).get() as { c: number }).c;
-    const activeTasks = (
-      db.prepare(`SELECT COUNT(*) AS c FROM monitoring_tasks WHERE is_active = 1`).get() as { c: number }
-    ).c;
-    const successfulRuns = (
-      db
-        .prepare(`SELECT COUNT(*) AS c FROM collection_runs WHERE status IN ('completed', 'partially_completed')`)
-        .get() as { c: number }
-    ).c;
-    const failedRuns = (
-      db.prepare(`SELECT COUNT(*) AS c FROM collection_runs WHERE status = 'failed'`).get() as { c: number }
-    ).c;
-    const totalItems = (db.prepare(`SELECT COUNT(*) AS c FROM collected_items`).get() as { c: number }).c;
-    const totalChanges = (db.prepare(`SELECT COUNT(*) AS c FROM change_events`).get() as { c: number }).c;
-    const unreadNotifications = (
-      db.prepare(`SELECT COUNT(*) AS c FROM notifications WHERE is_read = 0`).get() as { c: number }
-    ).c;
+    const counts = db
+      .prepare(
+        `SELECT
+           (SELECT COUNT(*) FROM sources WHERE status = 'active') AS activeSources,
+           (SELECT COUNT(*) FROM sources) AS totalSources,
+           (SELECT COUNT(*) FROM monitoring_tasks WHERE is_active = 1) AS activeTasks,
+           (SELECT COUNT(*) FROM collection_runs WHERE status IN ('completed', 'partially_completed')) AS successfulRuns,
+           (SELECT COUNT(*) FROM collection_runs WHERE status = 'failed') AS failedRuns,
+           (SELECT COUNT(*) FROM collected_items) AS totalItems,
+           (SELECT COUNT(*) FROM change_events) AS totalChanges,
+           (SELECT COUNT(*) FROM notifications WHERE is_read = 0) AS unreadNotifications`
+      )
+      .get() as {
+      activeSources: number;
+      totalSources: number;
+      activeTasks: number;
+      successfulRuns: number;
+      failedRuns: number;
+      totalItems: number;
+      totalChanges: number;
+      unreadNotifications: number;
+    };
+
+    const {
+      activeSources,
+      totalSources,
+      activeTasks,
+      successfulRuns,
+      failedRuns,
+      totalItems,
+      totalChanges,
+      unreadNotifications,
+    } = counts;
 
     const totalRuns = successfulRuns + failedRuns;
     const successRate = totalRuns > 0 ? Number(((successfulRuns / totalRuns) * 100).toFixed(1)) : null;
@@ -246,51 +272,59 @@ export function createApiRouter() {
   });
 
   // Safe backend source testing & visual rule inspector
-  router.post('/sources/test', async (req: Request, res: Response) => {
-    if (!checkRateLimit(`test:${req.ip}`, 25, 60_000)) {
-      res.status(429).json({ error: 'Rate limit exceeded for source testing. Please wait a minute.' });
-      return;
-    }
+  router.post(
+    '/sources/test',
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!checkRateLimit(`test:${req.ip}`, 25, 60_000)) {
+        res.status(429).json({ error: 'Too many link checks right now. Please wait a minute.' });
+        return;
+      }
 
-    const { url, source_type = 'html', module_slug = 'custom_monitor', extraction_config = {}, respect_robots = true } =
-      req.body || {};
+      const { url, source_type = 'auto', module_slug = 'custom_monitor', extraction_config = {}, respect_robots = true } =
+        req.body || {};
 
-    const syntax = validateUrlSyntax(url);
-    if (!syntax.valid) {
-      res.status(400).json({ ok: false, error: syntax.reason });
-      return;
-    }
+      const syntax = validateUrlSyntax(url);
+      if (!syntax.valid) {
+        res.status(400).json({ ok: false, error: syntax.reason });
+        return;
+      }
 
-    const fetchRes = await safeFetch(url, { respectRobots: Boolean(respect_robots) });
-    if (!fetchRes.ok) {
-      res.status(422).json({
-        ok: false,
-        error: fetchRes.errorMessage,
-        errorCategory: fetchRes.errorCategory,
-        suggestion: fetchRes.suggestion,
-        status: fetchRes.status,
+      const fetchRes = await safeFetch(url, {
+        respectRobots: Boolean(respect_robots),
+        timeoutMs: 9000,
+        maxRetries: 1,
+        skipDomainDelay: true,
       });
-      return;
-    }
+      if (!fetchRes.ok) {
+        res.status(422).json({
+          ok: false,
+          error: fetchRes.errorMessage,
+          errorCategory: fetchRes.errorCategory,
+          suggestion: fetchRes.suggestion,
+          status: fetchRes.status,
+        });
+        return;
+      }
 
-    const inspection = inspectPageStructure(
-      fetchRes.body,
-      fetchRes.contentType,
-      fetchRes.finalUrl,
-      source_type,
-      module_slug,
-      extraction_config as ExtractionConfig
-    );
+      const inspection = inspectPageStructure(
+        fetchRes.body,
+        fetchRes.contentType,
+        fetchRes.finalUrl,
+        source_type,
+        module_slug,
+        extraction_config as ExtractionConfig
+      );
 
-    res.json({
-      ok: true,
-      finalUrl: fetchRes.finalUrl,
-      httpStatus: fetchRes.status,
-      contentType: fetchRes.contentType,
-      elapsedMs: fetchRes.elapsedMs,
-      inspection,
-    });
-  });
+      res.json({
+        ok: true,
+        finalUrl: fetchRes.finalUrl,
+        httpStatus: fetchRes.status,
+        contentType: fetchRes.contentType,
+        elapsedMs: fetchRes.elapsedMs,
+        inspection,
+      });
+    })
+  );
 
   router.get('/sources', (req: Request, res: Response) => {
     const db = getDb();
@@ -322,120 +356,136 @@ export function createApiRouter() {
     });
   });
 
-  router.post('/sources', async (req: Request, res: Response) => {
-    const db = getDb();
-    const {
-      name,
-      description = '',
-      url,
-      source_type = 'html',
-      module_slug = 'custom_monitor',
-      respect_robots = true,
-      extraction_config = {},
-      ignored_selectors = [],
-      create_task = true,
-      interval_minutes = 60,
-      condition_config = {},
-      notification_channels = ['in_app'],
-      run_immediately = true,
-    } = req.body || {};
+  router.post(
+    '/sources',
+    asyncHandler(async (req: Request, res: Response) => {
+      const db = getDb();
+      const {
+        name,
+        description = '',
+        url,
+        source_type = 'auto',
+        module_slug = 'custom_monitor',
+        respect_robots = true,
+        extraction_config = {},
+        ignored_selectors = [],
+        create_task = true,
+        interval_minutes = 60,
+        condition_config = {},
+        notification_channels = ['in_app'],
+        run_immediately = true,
+      } = req.body || {};
 
-    if (!name || !String(name).trim()) {
-      res.status(400).json({ error: 'Source name is required.' });
-      return;
-    }
+      if (!name || !String(name).trim()) {
+        res.status(400).json({ error: 'Please give this website a short name.' });
+        return;
+      }
 
-    const validCheck = await validateOutboundUrl(url);
-    if (!validCheck.valid || !validCheck.normalizedUrl) {
-      res.status(400).json({ error: validCheck.reason || 'Invalid or blocked source URL.' });
-      return;
-    }
+      const validCheck = await validateOutboundUrl(url);
+      if (!validCheck.valid || !validCheck.normalizedUrl) {
+        res.status(400).json({ error: validCheck.reason || 'Invalid or blocked website link.' });
+        return;
+      }
 
-    const validTypes = new Set(['html', 'rss', 'atom', 'json', 'api', 'browser']);
-    if (!validTypes.has(source_type)) {
-      res.status(400).json({ error: `Unsupported source type "${source_type}".` });
-      return;
-    }
+      const validTypes = new Set(['auto', 'html', 'rss', 'atom', 'json', 'api', 'browser']);
+      if (!validTypes.has(source_type)) {
+        res.status(400).json({ error: `Unsupported format "${source_type}".` });
+        return;
+      }
 
-    const modExists = db.prepare(`SELECT slug FROM modules WHERE slug = ?`).get(module_slug);
-    if (!modExists) {
-      res.status(400).json({ error: `Unknown monitoring module "${module_slug}".` });
-      return;
-    }
+      const modExists = db.prepare(`SELECT slug FROM modules WHERE slug = ?`).get(module_slug);
+      if (!modExists) {
+        res.status(400).json({ error: `Unknown category "${module_slug}".` });
+        return;
+      }
 
-    const now = new Date().toISOString();
-    const safeInterval = Math.max(config.minIntervalMinutes, Number(interval_minutes) || 60);
+      const now = new Date().toISOString();
+      const safeInterval = Math.max(config.minIntervalMinutes, Number(interval_minutes) || 60);
 
-    const ins = db
-      .prepare(
-        `INSERT INTO sources (user_id, name, description, url, source_type, module_slug, status, health_status, respect_robots, extraction_config, ignored_selectors, created_at, updated_at)
-         VALUES (1, ?, ?, ?, ?, ?, 'active', 'unknown', ?, ?, ?, ?, ?)`
-      )
-      .run(
-        String(name).trim(),
-        String(description).trim(),
-        validCheck.normalizedUrl,
-        source_type,
-        module_slug,
-        respect_robots ? 1 : 0,
-        JSON.stringify(extraction_config || {}),
-        JSON.stringify(Array.isArray(ignored_selectors) ? ignored_selectors : []),
-        now,
-        now
-      );
-
-    const sourceId = Number(ins.lastInsertRowid);
-    let taskId: number | null = null;
-
-    if (create_task) {
-      const nextRunAt = new Date(Date.now() + safeInterval * 60 * 1000).toISOString();
-      const taskIns = db
+      const ins = db
         .prepare(
-          `INSERT INTO monitoring_tasks (user_id, source_id, module_slug, name, description, interval_minutes, is_active, condition_config, notification_channels, next_run_at, created_at, updated_at)
-           VALUES (1, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
+          `INSERT INTO sources (user_id, name, description, url, source_type, module_slug, status, health_status, respect_robots, extraction_config, ignored_selectors, created_at, updated_at)
+           VALUES (1, ?, ?, ?, ?, ?, 'active', 'unknown', ?, ?, ?, ?, ?)`
         )
         .run(
-          sourceId,
-          module_slug,
-          `${String(name).trim()} Monitor`,
+          String(name).trim(),
           String(description).trim(),
-          safeInterval,
-          JSON.stringify(condition_config || {}),
-          JSON.stringify(Array.isArray(notification_channels) ? notification_channels : ['in_app']),
-          nextRunAt,
+          validCheck.normalizedUrl,
+          source_type,
+          module_slug,
+          respect_robots ? 1 : 0,
+          JSON.stringify(extraction_config || {}),
+          JSON.stringify(Array.isArray(ignored_selectors) ? ignored_selectors : []),
           now,
           now
         );
-      taskId = Number(taskIns.lastInsertRowid);
-    }
 
-    let initialRun = null;
-    if (run_immediately) {
-      try {
-        initialRun = await executeCollectionRun({ sourceId, taskId, triggerType: 'manual' });
-      } catch (err) {
-        initialRun = { status: 'failed', errorMessage: err instanceof Error ? err.message : 'Run failed' };
+      const sourceId = Number(ins.lastInsertRowid);
+      let taskId: number | null = null;
+
+      if (create_task) {
+        const nextRunAt = new Date(Date.now() + safeInterval * 60 * 1000).toISOString();
+        const taskIns = db
+          .prepare(
+            `INSERT INTO monitoring_tasks (user_id, source_id, module_slug, name, description, interval_minutes, is_active, condition_config, notification_channels, next_run_at, created_at, updated_at)
+             VALUES (1, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`
+          )
+          .run(
+            sourceId,
+            module_slug,
+            `${String(name).trim()} Monitor`,
+            String(description).trim(),
+            safeInterval,
+            JSON.stringify(condition_config || {}),
+            JSON.stringify(Array.isArray(notification_channels) ? notification_channels : ['in_app']),
+            nextRunAt,
+            now,
+            now
+          );
+        taskId = Number(taskIns.lastInsertRowid);
       }
-    }
 
-    const created = db.prepare(`SELECT * FROM sources WHERE id = ?`).get(sourceId) as Record<string, any>;
-    res.status(201).json({
-      source: {
-        ...created,
-        extraction_config: parseJsonSafe(created.extraction_config, {}),
-        ignored_selectors: parseJsonSafe(created.ignored_selectors, []),
-      },
-      taskId,
-      initialRun,
-    });
-  });
+      let initialRun = null;
+      if (run_immediately) {
+        try {
+          initialRun = await executeCollectionRun({
+            sourceId,
+            taskId,
+            triggerType: 'manual',
+            fetchOptions: {
+              timeoutMs: 8000,
+              maxRetries: 0,
+              skipDomainDelay: true,
+            },
+          });
+        } catch (err) {
+          initialRun = { status: 'failed', errorMessage: err instanceof Error ? err.message : 'Initial check could not run' };
+        }
+      }
+
+      const created = db.prepare(`SELECT * FROM sources WHERE id = ?`).get(sourceId) as Record<string, any>;
+      res.status(201).json({
+        source: {
+          ...created,
+          extraction_config: parseJsonSafe(created.extraction_config, {}),
+          ignored_selectors: parseJsonSafe(created.ignored_selectors, []),
+        },
+        taskId,
+        initialRun,
+      });
+    })
+  );
 
   router.get('/sources/:id', (req: Request, res: Response) => {
     const db = getDb();
-    const id = Number(req.params.id);
+    const id = parsePositiveId(String(req.params.id));
+    if (!id) {
+      res.status(400).json({ error: 'Invalid website ID.' });
+      return;
+    }
     const source = db.prepare(`SELECT * FROM sources WHERE id = ?`).get(id) as Record<string, any> | undefined;
     if (!source) {
-      res.status(404).json({ error: 'Source not found.' });
+      res.status(404).json({ error: 'Website not found.' });
       return;
     }
     const runs = db
@@ -453,14 +503,20 @@ export function createApiRouter() {
     });
   });
 
-  router.patch('/sources/:id', async (req: Request, res: Response) => {
-    const db = getDb();
-    const id = Number(req.params.id);
-    const existing = db.prepare(`SELECT * FROM sources WHERE id = ?`).get(id) as Record<string, any> | undefined;
-    if (!existing) {
-      res.status(404).json({ error: 'Source not found.' });
-      return;
-    }
+  router.patch(
+    '/sources/:id',
+    asyncHandler(async (req: Request, res: Response) => {
+      const db = getDb();
+      const id = parsePositiveId(String(req.params.id));
+      if (!id) {
+        res.status(400).json({ error: 'Invalid website ID.' });
+        return;
+      }
+      const existing = db.prepare(`SELECT * FROM sources WHERE id = ?`).get(id) as Record<string, any> | undefined;
+      if (!existing) {
+        res.status(404).json({ error: 'Website not found.' });
+        return;
+      }
 
     const body = req.body || {};
     let nextUrl = existing.url;
@@ -496,15 +552,16 @@ export function createApiRouter() {
       id
     );
 
-    const updated = db.prepare(`SELECT * FROM sources WHERE id = ?`).get(id) as Record<string, any>;
-    res.json({
-      source: {
-        ...updated,
-        extraction_config: parseJsonSafe(updated.extraction_config, {}),
-        ignored_selectors: parseJsonSafe(updated.ignored_selectors, []),
-      },
-    });
-  });
+      const updated = db.prepare(`SELECT * FROM sources WHERE id = ?`).get(id) as Record<string, any>;
+      res.json({
+        source: {
+          ...updated,
+          extraction_config: parseJsonSafe(updated.extraction_config, {}),
+          ignored_selectors: parseJsonSafe(updated.ignored_selectors, []),
+        },
+      });
+    })
+  );
 
   router.delete('/sources/:id', (req: Request, res: Response) => {
     const db = getDb();
@@ -535,24 +592,31 @@ export function createApiRouter() {
     res.json({ status: 'active', id });
   });
 
-  router.post('/sources/:id/collect', async (req: Request, res: Response) => {
-    const db = getDb();
-    const sourceId = Number(req.params.id);
-    const task = db
-      .prepare(`SELECT id FROM monitoring_tasks WHERE source_id = ? ORDER BY id ASC LIMIT 1`)
-      .get(sourceId) as { id: number } | undefined;
+  router.post(
+    '/sources/:id/collect',
+    asyncHandler(async (req: Request, res: Response) => {
+      const db = getDb();
+      const sourceId = parsePositiveId(String(req.params.id));
+      if (!sourceId) {
+        res.status(400).json({ error: 'Invalid website ID.' });
+        return;
+      }
+      const task = db
+        .prepare(`SELECT id FROM monitoring_tasks WHERE source_id = ? ORDER BY id ASC LIMIT 1`)
+        .get(sourceId) as { id: number } | undefined;
 
-    try {
-      const summary = await executeCollectionRun({
-        sourceId,
-        taskId: task?.id ?? null,
-        triggerType: 'manual',
-      });
-      res.json({ run: summary });
-    } catch (err) {
-      res.status(409).json({ error: err instanceof Error ? err.message : 'Collection could not start.' });
-    }
-  });
+      try {
+        const summary = await executeCollectionRun({
+          sourceId,
+          taskId: task?.id ?? null,
+          triggerType: 'manual',
+        });
+        res.json({ run: summary });
+      } catch (err) {
+        res.status(409).json({ error: err instanceof Error ? err.message : 'Check could not start right now.' });
+      }
+    })
+  );
 
   // Monitoring Tasks
   router.get('/tasks', (_req: Request, res: Response) => {
@@ -685,27 +749,34 @@ export function createApiRouter() {
     res.json({ is_active: true, id });
   });
 
-  router.post('/tasks/:id/run', async (req: Request, res: Response) => {
-    const db = getDb();
-    const id = Number(req.params.id);
-    const task = db.prepare(`SELECT * FROM monitoring_tasks WHERE id = ?`).get(id) as
-      | { id: number; source_id: number }
-      | undefined;
-    if (!task) {
-      res.status(404).json({ error: 'Task not found.' });
-      return;
-    }
-    try {
-      const summary = await executeCollectionRun({
-        sourceId: task.source_id,
-        taskId: task.id,
-        triggerType: 'manual',
-      });
-      res.json({ run: summary });
-    } catch (err) {
-      res.status(409).json({ error: err instanceof Error ? err.message : 'Run conflict' });
-    }
-  });
+  router.post(
+    '/tasks/:id/run',
+    asyncHandler(async (req: Request, res: Response) => {
+      const db = getDb();
+      const id = parsePositiveId(String(req.params.id));
+      if (!id) {
+        res.status(400).json({ error: 'Invalid schedule ID.' });
+        return;
+      }
+      const task = db.prepare(`SELECT * FROM monitoring_tasks WHERE id = ?`).get(id) as
+        | { id: number; source_id: number }
+        | undefined;
+      if (!task) {
+        res.status(404).json({ error: 'Schedule not found.' });
+        return;
+      }
+      try {
+        const summary = await executeCollectionRun({
+          sourceId: task.source_id,
+          taskId: task.id,
+          triggerType: 'manual',
+        });
+        res.json({ run: summary });
+      } catch (err) {
+        res.status(409).json({ error: err instanceof Error ? err.message : 'Check already running.' });
+      }
+    })
+  );
 
   router.delete('/tasks/:id', (req: Request, res: Response) => {
     const db = getDb();
@@ -963,16 +1034,19 @@ export function createApiRouter() {
     });
   });
 
-  router.post('/integrations/test/:provider', async (req: Request, res: Response) => {
-    const provider = String(req.params.provider) as NotificationProvider;
-    const allowed: NotificationProvider[] = ['in_app', 'telegram', 'discord', 'ntfy', 'slack', 'email'];
-    if (!allowed.includes(provider)) {
-      res.status(400).json({ error: `Unknown notification provider "${provider}".` });
-      return;
-    }
-    const result = await testNotificationProvider(provider);
-    res.json({ provider, ...result });
-  });
+  router.post(
+    '/integrations/test/:provider',
+    asyncHandler(async (req: Request, res: Response) => {
+      const provider = String(req.params.provider) as NotificationProvider;
+      const allowed: NotificationProvider[] = ['in_app', 'telegram', 'discord', 'ntfy', 'slack', 'email'];
+      if (!allowed.includes(provider)) {
+        res.status(400).json({ error: `Unknown notification channel "${provider}".` });
+        return;
+      }
+      const result = await testNotificationProvider(provider);
+      res.json({ provider, ...result });
+    })
+  );
 
   router.get('/settings', (_req: Request, res: Response) => {
     const db = getDb();
@@ -1077,113 +1151,122 @@ export function createApiRouter() {
     res.json(resolveAiRuntime());
   });
 
-  router.post('/ai/suggest-rules', async (req: Request, res: Response) => {
-    if (!checkRateLimit(`ai:${req.ip}`, 20, 60_000)) {
-      res.status(429).json({ error: 'Rate limit exceeded for AI suggestions.' });
-      return;
-    }
-    const {
-      url = '',
-      module_slug = 'custom_monitor',
-      pageTitle = '',
-      headings = [],
-      suggestedItemSelectors = [],
-      detectedPriceCandidates = [],
-    } = req.body || {};
+  router.post(
+    '/ai/suggest-rules',
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!checkRateLimit(`ai:${req.ip}`, 20, 60_000)) {
+        res.status(429).json({ error: 'Rate limit exceeded for AI suggestions.' });
+        return;
+      }
+      const {
+        url = '',
+        module_slug = 'custom_monitor',
+        pageTitle = '',
+        headings = [],
+        suggestedItemSelectors = [],
+        detectedPriceCandidates = [],
+      } = req.body || {};
 
-    const outcome = await suggestExtractionRulesWithAi({
-      url: String(url),
-      moduleSlug: String(module_slug),
-      pageTitle: String(pageTitle),
-      headings: Array.isArray(headings) ? headings : [],
-      suggestedItemSelectors: Array.isArray(suggestedItemSelectors) ? suggestedItemSelectors : [],
-      detectedPriceCandidates: Array.isArray(detectedPriceCandidates) ? detectedPriceCandidates : [],
-    });
+      const outcome = await suggestExtractionRulesWithAi({
+        url: String(url),
+        moduleSlug: String(module_slug),
+        pageTitle: String(pageTitle),
+        headings: Array.isArray(headings) ? headings : [],
+        suggestedItemSelectors: Array.isArray(suggestedItemSelectors) ? suggestedItemSelectors : [],
+        detectedPriceCandidates: Array.isArray(detectedPriceCandidates) ? detectedPriceCandidates : [],
+      });
 
-    if (!outcome.ok) {
-      res.status(outcome.provider === 'none' ? 503 : 502).json(outcome);
-      return;
-    }
-    res.json(outcome);
-  });
+      if (!outcome.ok) {
+        res.status(outcome.provider === 'none' ? 503 : 502).json(outcome);
+        return;
+      }
+      res.json(outcome);
+    })
+  );
 
-  router.post('/ai/analyze', async (req: Request, res: Response) => {
-    if (!checkRateLimit(`ai:${req.ip}`, 20, 60_000)) {
-      res.status(429).json({ error: 'Rate limit exceeded for AI analysis.' });
-      return;
-    }
-    const db = getDb();
-    const { module_slug = '', question = '' } = req.body || {};
-    const clauses = ['1=1'];
-    const params: string[] = [];
-    if (module_slug) {
-      clauses.push('ci.module_slug = ?');
-      params.push(String(module_slug));
-    }
+  router.post(
+    '/ai/analyze',
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!checkRateLimit(`ai:${req.ip}`, 20, 60_000)) {
+        res.status(429).json({ error: 'Rate limit exceeded for AI analysis.' });
+        return;
+      }
+      const db = getDb();
+      const { module_slug = '', question = '' } = req.body || {};
+      const clauses = ['1=1'];
+      const params: string[] = [];
+      if (module_slug) {
+        clauses.push('ci.module_slug = ?');
+        params.push(String(module_slug));
+      }
 
-    const items = db
-      .prepare(
-        `SELECT ci.title, ci.summary, ci.price_numeric, ci.currency, ci.availability, ci.author, ci.location, ci.last_seen_at, s.name AS source_name
-         FROM collected_items ci
-         LEFT JOIN sources s ON s.id = ci.source_id
-         WHERE ${clauses.join(' AND ')}
-         ORDER BY ci.last_seen_at DESC
-         LIMIT 25`
-      )
-      .all(...params);
+      const items = db
+        .prepare(
+          `SELECT ci.title, ci.summary, ci.price_numeric, ci.currency, ci.availability, ci.author, ci.location, ci.last_seen_at, s.name AS source_name
+           FROM collected_items ci
+           LEFT JOIN sources s ON s.id = ci.source_id
+           WHERE ${clauses.join(' AND ')}
+           ORDER BY ci.last_seen_at DESC
+           LIMIT 25`
+        )
+        .all(...params);
 
-    if (items.length === 0) {
-      res.status(400).json({ error: 'No collected items exist in this module yet to analyze.' });
-      return;
-    }
+      if (items.length === 0) {
+        res.status(400).json({ error: 'No items saved in this category yet to summarize.' });
+        return;
+      }
 
-    const prompt = `Analyze these ${items.length} real collected records from OMNIRADAR (module: ${module_slug || 'all'}).\nUser focus: ${String(question || 'Highlight top patterns, notable deals/opportunities, anomalies, and actionable takeaways.')}\n\nRecords JSON:\n${JSON.stringify(items, null, 2)}`;
+      const prompt = `Analyze these ${items.length} real collected records from OMNIRADAR (module: ${module_slug || 'all'}).\nUser focus: ${String(question || 'Highlight top patterns, notable deals/opportunities, anomalies, and actionable takeaways.')}\n\nRecords JSON:\n${JSON.stringify(items, null, 2)}`;
 
-    const result = await generateAiText(
-      'You are OMNIRADAR Intelligence Analyst. Only reference facts present in the supplied records. Be concise, structured, and actionable.',
-      prompt
-    );
-    if (!result.ok) {
-      res.status(result.provider === 'none' ? 503 : 502).json(result);
-      return;
-    }
-    res.json(result);
-  });
+      const result = await generateAiText(
+        'You are OMNIRADAR Intelligence Analyst. Only reference facts present in the supplied records. Be concise, structured, and actionable.',
+        prompt
+      );
+      if (!result.ok) {
+        res.status(result.provider === 'none' ? 503 : 502).json(result);
+        return;
+      }
+      res.json(result);
+    })
+  );
 
-  router.post('/reports/ai-digest', async (req: Request, res: Response) => {
-    if (!checkRateLimit(`ai:${req.ip}`, 15, 60_000)) {
-      res.status(429).json({ error: 'Rate limit exceeded for AI digest.' });
-      return;
-    }
-    const db = getDb();
-    const days = Math.min(90, Math.max(1, Number(req.body?.days) || 7));
-    const moduleSlug = req.body?.moduleSlug ? String(req.body.moduleSlug) : '';
-    const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
-    const modClause = moduleSlug ? 'AND module_slug = ?' : '';
-    const args = moduleSlug ? [cutoff, moduleSlug] : [cutoff];
+  router.post(
+    '/reports/ai-digest',
+    asyncHandler(async (req: Request, res: Response) => {
+      if (!checkRateLimit(`ai:${req.ip}`, 15, 60_000)) {
+        res.status(429).json({ error: 'Rate limit exceeded for AI summary.' });
+        return;
+      }
+      const db = getDb();
+      const days = Math.min(90, Math.max(1, Number(req.body?.days) || 7));
+      const moduleSlug = req.body?.moduleSlug ? String(req.body.moduleSlug) : '';
+      const cutoff = new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString();
+      const modClause = moduleSlug ? 'AND module_slug = ?' : '';
+      const args = moduleSlug ? [cutoff, moduleSlug] : [cutoff];
 
-    const discoveries = db
-      .prepare(
-        `SELECT title, module_slug, price_numeric, currency, summary, first_seen_at
-         FROM collected_items WHERE first_seen_at >= ? ${modClause} ORDER BY first_seen_at DESC LIMIT 20`
-      )
-      .all(...args);
-    const changes = db
-      .prepare(
-        `SELECT change_type, summary, detected_at FROM change_events WHERE detected_at >= ? ${modClause} ORDER BY detected_at DESC LIMIT 20`
-      )
-      .all(...args);
+      const discoveries = db
+        .prepare(
+          `SELECT title, module_slug, price_numeric, currency, summary, first_seen_at
+           FROM collected_items WHERE first_seen_at >= ? ${modClause} ORDER BY first_seen_at DESC LIMIT 20`
+        )
+        .all(...args);
+      const changes = db
+        .prepare(
+          `SELECT change_type, summary, detected_at FROM change_events WHERE detected_at >= ? ${modClause} ORDER BY detected_at DESC LIMIT 20`
+        )
+        .all(...args);
 
-    const result = await generateAiText(
-      'You are OMNIRADAR Executive Intelligence Synthesizer. Produce a crisp executive brief covering key discoveries, price/content shifts, and suggested next actions grounded strictly in the provided database records.',
-      `Time window: last ${days} days (module: ${moduleSlug || 'all'}).\nDiscoveries: ${JSON.stringify(discoveries)}\nChanges: ${JSON.stringify(changes)}`
-    );
-    if (!result.ok) {
-      res.status(result.provider === 'none' ? 503 : 502).json(result);
-      return;
-    }
-    res.json(result);
-  });
+      const result = await generateAiText(
+        'You are OMNIRADAR Executive Intelligence Synthesizer. Produce a crisp executive brief covering key discoveries, price/content shifts, and suggested next actions grounded strictly in the provided database records.',
+        `Time window: last ${days} days (module: ${moduleSlug || 'all'}).\nDiscoveries: ${JSON.stringify(discoveries)}\nChanges: ${JSON.stringify(changes)}`
+      );
+      if (!result.ok) {
+        res.status(result.provider === 'none' ? 503 : 502).json(result);
+        return;
+      }
+      res.json(result);
+    })
+  );
 
   // Real Analytics Series
   router.get('/analytics', (_req: Request, res: Response) => {
@@ -1204,12 +1287,9 @@ export function createApiRouter() {
     const moduleDistribution = db
       .prepare(
         `SELECT m.name AS module_name, m.slug AS module_slug,
-                COUNT(DISTINCT ci.id) AS items_count,
-                COUNT(DISTINCT s.id) AS sources_count
+                (SELECT COUNT(*) FROM collected_items ci WHERE ci.module_slug = m.slug) AS items_count,
+                (SELECT COUNT(*) FROM sources s WHERE s.module_slug = m.slug) AS sources_count
          FROM modules m
-         LEFT JOIN sources s ON s.module_slug = m.slug
-         LEFT JOIN collected_items ci ON ci.module_slug = m.slug
-         GROUP BY m.slug, m.name
          ORDER BY items_count DESC`
       )
       .all();
@@ -1269,6 +1349,10 @@ export function createApiRouter() {
       res.json(outcome);
     }
   );
+
+  router.use((_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Requested API endpoint not found.' });
+  });
 
   return router;
 }

@@ -1,5 +1,6 @@
 import express from 'express';
 import path from 'path';
+import zlib from 'node:zlib';
 import { createServer as createViteServer } from 'vite';
 import { config } from './server/config.ts';
 import { getDb } from './server/db/database.ts';
@@ -43,16 +44,56 @@ export async function createApp() {
 
   app.use(express.json({ limit: '2mb' }));
 
+  // Fast gzip compression for JSON payloads >= 1KB
+  app.use((req, res, next) => {
+    const accept = String(req.headers['accept-encoding'] || '');
+    if (!accept.includes('gzip') || req.method === 'HEAD') {
+      next();
+      return;
+    }
+    const origJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      if (res.headersSent) return origJson(body);
+      const jsonStr = JSON.stringify(body);
+      if (!jsonStr || jsonStr.length < 1024) {
+        return origJson(body);
+      }
+      const compressed = zlib.gzipSync(Buffer.from(jsonStr, 'utf8'), { level: 4 });
+      res.setHeader('Content-Type', 'application/json; charset=utf-8');
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(compressed.length));
+      return res.end(compressed);
+    }) as typeof res.json;
+    next();
+  });
+
   // Mount REST API
   app.use('/api', createApiRouter());
 
-  // Error boundary so internal stack traces are never leaked
-  app.use((err: Error, _req: express.Request, res: express.Response, _next: express.NextFunction) => {
-    console.error('[OMNIRADAR API Error]', err.message);
-    res.status(500).json({
-      error: config.appEnv === 'production' ? 'Internal server error' : err.message,
-    });
-  });
+  // Error boundary so malformed JSON or internal stack traces never crash or leak
+  app.use(
+    (
+      err: Error & { status?: number; type?: string },
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      if (res.headersSent) return;
+      if (err instanceof SyntaxError && (err.status === 400 || err.type === 'entity.parse.failed')) {
+        res.status(400).json({ error: 'Invalid JSON request format.' });
+        return;
+      }
+      const status = typeof err.status === 'number' && err.status >= 400 && err.status < 600 ? err.status : 500;
+      console.error('[OMNIRADAR API Error]', err.message);
+      res.status(status).json({
+        error:
+          status >= 500 && config.appEnv === 'production'
+            ? 'Something went wrong on the server. Please try again.'
+            : err.message || 'Unexpected error occurred.',
+      });
+    }
+  );
 
   return app;
 }
@@ -89,6 +130,13 @@ const isDirectRun =
   (process.argv[1].endsWith('server.ts') || process.argv[1].endsWith('server.js'));
 
 if (isDirectRun) {
+  process.on('unhandledRejection', (reason) => {
+    console.error('[OMNIRADAR Unhandled Rejection]', reason instanceof Error ? reason.message : reason);
+  });
+  process.on('uncaughtException', (err) => {
+    console.error('[OMNIRADAR Uncaught Exception]', err.message);
+  });
+
   startServer().catch((err) => {
     console.error('Failed to start OMNIRADAR server:', err);
     process.exit(1);

@@ -63,11 +63,43 @@ def extract_records(
         return records
 
     soup = BeautifulSoup(body, "lxml")
+
+    json_ld_meta: dict[str, str] = {}
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            ld = json.loads(script.get_text() or "{}")
+            nodes = ld.get("@graph", [ld]) if isinstance(ld, dict) else (ld if isinstance(ld, list) else [])
+            for node in nodes:
+                if not isinstance(node, dict):
+                    continue
+                if not json_ld_meta.get("title"):
+                    json_ld_meta["title"] = str(node.get("name") or node.get("headline") or "")
+                if not json_ld_meta.get("summary") and node.get("description"):
+                    json_ld_meta["summary"] = str(node.get("description"))[:400]
+                offers = node.get("offers")
+                offer = offers[0] if isinstance(offers, list) and offers else (offers if isinstance(offers, dict) else {})
+                if not json_ld_meta.get("price") and isinstance(offer, dict) and offer.get("price") is not None:
+                    cur = offer.get("priceCurrency", "")
+                    json_ld_meta["price"] = f"{cur} {offer['price']}".strip()
+                if not json_ld_meta.get("availability") and isinstance(offer, dict) and offer.get("availability"):
+                    json_ld_meta["availability"] = str(offer["availability"]).split("/")[-1]
+        except Exception:
+            continue
+
+    og_title_el = soup.select_one('meta[property="og:title"]')
+    og_desc_el = soup.select_one('meta[property="og:description"], meta[name="description"]')
+    og_price_el = soup.select_one('meta[property="product:price:amount"], meta[property="og:price:amount"]')
+
     for tag in soup(["script", "style", "noscript"]):
         tag.decompose()
 
     fields_cfg = cfg.get("fields", [])
     item_selector = cfg.get("item_selector", "").strip()
+    if source_type == "auto" and not item_selector and not fields_cfg:
+        for auto_sel in (".product_pod", '[data-component="product"]', "article", ".job-listing", ".posting", "tr.athing", "li.item"):
+            if len(soup.select(auto_sel)) >= 3:
+                item_selector = auto_sel
+                break
     scopes = soup.select(item_selector)[:100] if item_selector else [soup]
     records = []
 
@@ -89,11 +121,24 @@ def extract_records(
             else:
                 extracted_fields[rule["field"]] = str(el.get(attr, "")).strip()
 
-        title = extracted_fields.get("title") or (
-            scope.find("h1").get_text(" ", strip=True) if scope.find("h1") else base_url
+        title = (
+            extracted_fields.get("title")
+            or json_ld_meta.get("title")
+            or (str(og_title_el.get("content", "")).strip() if og_title_el else "")
+            or (scope.find("h1").get_text(" ", strip=True) if scope.find("h1") else base_url)
         )
-        price_num, currency = parse_price(extracted_fields.get("price"))
-        summary = extracted_fields.get("summary") or scope.get_text(" ", strip=True)[:320]
+        raw_price = (
+            extracted_fields.get("price")
+            or json_ld_meta.get("price")
+            or (str(og_price_el.get("content", "")).strip() if og_price_el else "")
+        )
+        price_num, currency = parse_price(raw_price)
+        summary = (
+            extracted_fields.get("summary")
+            or json_ld_meta.get("summary")
+            or (str(og_desc_el.get("content", "")).strip() if og_desc_el else "")
+            or scope.get_text(" ", strip=True)[:320]
+        )
         records.append(
             {
                 "title": title,
@@ -104,7 +149,7 @@ def extract_records(
                 "published_at": extracted_fields.get("published_at"),
                 "price_numeric": price_num,
                 "currency": currency,
-                "availability": extracted_fields.get("availability"),
+                "availability": extracted_fields.get("availability") or json_ld_meta.get("availability"),
                 "location": extracted_fields.get("location"),
                 "fields": extracted_fields,
             }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   Bookmark,
@@ -9,15 +10,46 @@ import {
   ExternalLink,
   FileSpreadsheet,
   Loader2,
+  RefreshCw,
   Search,
   Send,
   Shield,
   Upload,
   X,
 } from 'lucide-react';
-import { api } from '../api/client';
+import { api, toFriendlyErrorMessage } from '../api/client';
 import type { CollectedItem, IntegrationStatus, NotificationItem } from '../types/omniradar';
 import { formatTimestamp, StatusLabel } from './StatusText';
+
+const CATEGORY_LABELS: Record<string, string> = {
+  price_tracker: 'Price Drops',
+  job_monitor: 'Job Openings',
+  news_aggregator: 'News & Blogs',
+  website_changes: 'Page Changes',
+  competitor_monitor: 'Competitors',
+  research_monitor: 'Research Papers',
+  social_monitor: 'Discussions',
+  custom_monitor: 'Custom Watcher',
+  dataset_builder: 'Saved Data',
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  id: 'Item ID',
+  module_slug: 'Category',
+  source_name: 'Website Name',
+  title: 'Title',
+  price_numeric: 'Price',
+  currency: 'Currency',
+  availability: 'Stock Status',
+  author: 'Author / Company',
+  location: 'Location',
+  canonical_url: 'Web Link',
+  summary: 'Summary',
+  published_at: 'Published Date',
+  first_seen_at: 'First Found',
+  last_seen_at: 'Last Checked',
+  observation_count: 'Times Seen',
+};
 
 function triggerDownload(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -31,183 +63,228 @@ function triggerDownload(blob: Blob, filename: string) {
 }
 
 export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number }) {
-  const [items, setItems] = useState<CollectedItem[]>([]);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [total, setTotal] = useState(0);
+  const initialItems = api.peekItems({ page: 1, page_size: 20, sort: 'last_seen_desc' });
+  const [items, setItems] = useState<CollectedItem[]>(() => initialItems?.items || []);
+  const [page, setPage] = useState(() => initialItems?.pagination.page || 1);
+  const [totalPages, setTotalPages] = useState(() => initialItems?.pagination.totalPages || 1);
+  const [total, setTotal] = useState(() => initialItems?.pagination.total || 0);
   const [search, setSearch] = useState('');
   const [moduleFilter, setModuleFilter] = useState('');
   const [sort, setSort] = useState('last_seen_desc');
   const [savedOnly, setSavedOnly] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !initialItems);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [selectedHistory, setSelectedHistory] = useState<Awaited<
     ReturnType<typeof api.getItemHistory>
   > | null>(null);
 
-  const load = async (targetPage = page) => {
-    setLoading(true);
+  const load = async (targetPage = page, forceFresh = false) => {
+    if (items.length > 0) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
     try {
-      const res = await api.getItems({
-        page: targetPage,
-        page_size: 20,
-        search: search.trim() || undefined,
-        module: moduleFilter || undefined,
-        sort,
-        saved: savedOnly || undefined,
-      });
+      const res = await api.getItems(
+        {
+          page: targetPage,
+          page_size: 20,
+          search: search.trim() || undefined,
+          module: moduleFilter || undefined,
+          sort,
+          saved: savedOnly || undefined,
+        },
+        forceFresh
+      );
       setItems(res.items);
       setPage(res.pagination.page);
       setTotalPages(res.pagination.totalPages);
       setTotal(res.pagination.total);
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not load saved items right now.'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    load(1);
+    void load(1, refreshTrigger > 0);
   }, [moduleFilter, sort, savedOnly, refreshTrigger]);
 
   const handleBulkExport = async (format: 'csv' | 'json') => {
-    const res = await api.generateExport({
-      format,
-      name: `omniradar-explorer-${moduleFilter || 'all'}`,
-      filters: { moduleSlug: moduleFilter || undefined, search: search.trim() || undefined, savedOnly },
-    });
-    triggerDownload(res.blob, res.filename);
+    setError(null);
+    try {
+      const res = await api.generateExport({
+        format,
+        name: `omniradar-saved-${moduleFilter || 'all'}`,
+        filters: { moduleSlug: moduleFilter || undefined, search: search.trim() || undefined, savedOnly },
+      });
+      triggerDownload(res.blob, res.filename);
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not export saved items right now.'));
+    }
   };
 
   const inspectItem = async (id: number) => {
-    const details = await api.getItemHistory(id);
-    setSelectedHistory(details);
+    setError(null);
+    try {
+      const details = await api.getItemHistory(id);
+      setSelectedHistory(details);
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not load timeline right now.'));
+    }
   };
 
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">Data Explorer</h2>
-          <p className="text-xs text-slate-400 font-mono-tabular">
-            {total} deduplicated record(s) persisted in SQLite
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">All Saved Items</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 font-mono-tabular">
+            {total} saved {total === 1 ? 'item' : 'items'} stored privately on your computer
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => handleBulkExport('csv')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+            type="button"
+            onClick={() => void load(page, true)}
+            disabled={loading || refreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
           >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
           <button
-            onClick={() => handleBulkExport('json')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800 whitespace-nowrap"
+            onClick={() => void handleBulkExport('csv')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export JSON</span>
+            <span>Download CSV</span>
+          </button>
+          <button
+            onClick={() => void handleBulkExport('json')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Download JSON</span>
           </button>
         </div>
       </div>
 
+      {error && (
+        <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/20 text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void load(page, true)}
+            className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-500/40 font-semibold whitespace-nowrap shrink-0"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-2.5">
         <div className="relative flex-1 min-w-[200px]">
-          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => e.key === 'Enter' && load(1)}
-            placeholder="Search titles, summaries, authors..."
-            className="w-full pl-9 pr-3 py-2 text-xs bg-[#111827] border border-slate-800 rounded-lg text-slate-200 focus:outline-none focus:border-sky-500"
+            placeholder="Search saved titles, descriptions, or authors..."
+            className="w-full pl-9 pr-3 py-2 text-xs bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-900 dark:text-slate-200 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
           />
         </div>
         <select
           value={moduleFilter}
           onChange={(e) => setModuleFilter(e.target.value)}
-          className="px-3 py-2 text-xs bg-[#111827] border border-slate-800 rounded-lg text-slate-200"
+          className="px-3 py-2 text-xs bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200"
         >
-          <option value="">All Modules</option>
-          <option value="price_tracker">Price Tracker</option>
-          <option value="job_monitor">Job Monitor</option>
-          <option value="news_aggregator">News & Articles</option>
-          <option value="website_changes">Website Changes</option>
+          <option value="">All Categories</option>
+          <option value="price_tracker">Price Drops</option>
+          <option value="job_monitor">Job Openings</option>
+          <option value="news_aggregator">News & Blogs</option>
+          <option value="website_changes">Page Changes</option>
           <option value="competitor_monitor">Competitors</option>
-          <option value="research_monitor">Research</option>
-          <option value="social_monitor">Social & Community</option>
-          <option value="custom_monitor">Custom Monitor</option>
+          <option value="research_monitor">Research Papers</option>
+          <option value="social_monitor">Discussions</option>
+          <option value="custom_monitor">Custom Watchers</option>
         </select>
         <select
           value={sort}
           onChange={(e) => setSort(e.target.value)}
-          className="px-3 py-2 text-xs bg-[#111827] border border-slate-800 rounded-lg text-slate-200"
+          className="px-3 py-2 text-xs bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200"
         >
-          <option value="last_seen_desc">Recently Observed</option>
-          <option value="first_seen_desc">Newest Discovered</option>
+          <option value="last_seen_desc">Recently Checked</option>
+          <option value="first_seen_desc">Newest Found</option>
           <option value="price_asc">Price: Low to High</option>
           <option value="price_desc">Price: High to Low</option>
           <option value="title_asc">Title A–Z</option>
         </select>
         <button
           onClick={() => setSavedOnly((s) => !s)}
-          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs rounded-lg border ${
-            savedOnly ? 'border-sky-500 bg-sky-500/15 text-sky-300' : 'border-slate-800 bg-[#111827] text-slate-400'
+          className={`inline-flex items-center gap-1.5 px-3 py-2 text-xs font-medium rounded-xl border transition-colors ${
+            savedOnly
+              ? 'border-sky-500 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300'
+              : 'border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111927] text-slate-600 dark:text-slate-400'
           }`}
         >
           <Bookmark className="w-3.5 h-3.5" />
-          <span>Saved</span>
+          <span>Bookmarked</span>
         </button>
         <button
           onClick={() => load(1)}
-          className="px-3.5 py-2 text-xs font-medium rounded-lg bg-slate-800 text-slate-200 hover:bg-slate-700"
+          className="px-3.5 py-2 text-xs font-medium rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-200 dark:hover:bg-slate-700"
         >
-          Apply
+          Search
         </button>
       </div>
 
-      <div className="overflow-x-auto rounded-lg bg-[#111827] border border-slate-800">
-        {loading ? (
+      <div className="overflow-x-auto rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 shadow-xs">
+        {loading && items.length === 0 ? (
           <div className="h-52 animate-pulse" />
         ) : items.length === 0 ? (
-          <div className="p-10 text-center text-xs text-slate-400">
-            No collected items match the current filters.
+          <div className="p-10 text-center text-xs text-slate-500 dark:text-slate-400">
+            No saved items match your search yet.
           </div>
         ) : (
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-slate-800 text-slate-400 bg-slate-900/50">
+            <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/50">
               <tr>
-                <th className="px-4 py-3 font-medium">Title & Source</th>
-                <th className="px-4 py-3 font-medium">Module</th>
+                <th className="px-4 py-3 font-medium">Item & Website</th>
+                <th className="px-4 py-3 font-medium">Category</th>
                 <th className="px-4 py-3 font-medium text-right">Price</th>
-                <th className="px-4 py-3 font-medium text-right">Seen</th>
-                <th className="px-4 py-3 font-medium">Last Observed</th>
-                <th className="px-4 py-3 font-medium text-right">Inspect</th>
+                <th className="px-4 py-3 font-medium text-right">Checked</th>
+                <th className="px-4 py-3 font-medium">Last Seen</th>
+                <th className="px-4 py-3 font-medium text-right">Timeline</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/80">
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
               {items.map((item) => (
-                <tr key={item.id} className="hover:bg-slate-900/40">
+                <tr key={item.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-900/40 transition-colors">
                   <td className="px-4 py-3 max-w-md">
-                    <div className="font-medium text-slate-100 truncate">{item.title}</div>
-                    <div className="text-slate-500 truncate">{item.source_name}</div>
+                    <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">{item.title}</div>
+                    <div className="text-slate-500 dark:text-slate-400 truncate">{item.source_name}</div>
                   </td>
-                  <td className="px-4 py-3 text-slate-300 capitalize whitespace-nowrap">
-                    {item.module_slug.replace(/_/g, ' ')}
+                  <td className="px-4 py-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
+                    {CATEGORY_LABELS[item.module_slug] || item.module_slug.replace(/_/g, ' ')}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono-tabular text-emerald-400 whitespace-nowrap">
+                  <td className="px-4 py-3 text-right font-mono-tabular font-semibold text-emerald-700 dark:text-emerald-400 whitespace-nowrap">
                     {item.price_numeric !== null ? `${item.currency || 'USD'} ${item.price_numeric.toFixed(2)}` : '—'}
                   </td>
-                  <td className="px-4 py-3 text-right font-mono-tabular text-slate-300">
+                  <td className="px-4 py-3 text-right font-mono-tabular text-slate-700 dark:text-slate-300">
                     {item.observation_count}x
                   </td>
-                  <td className="px-4 py-3 font-mono-tabular text-slate-400 whitespace-nowrap">
+                  <td className="px-4 py-3 font-mono-tabular text-slate-500 dark:text-slate-400 whitespace-nowrap">
                     {formatTimestamp(item.last_seen_at)}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <button
                       onClick={() => inspectItem(item.id)}
-                      className="px-2.5 py-1 rounded border border-slate-700 text-slate-200 hover:border-sky-500"
+                      className="px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-sky-500"
                     >
-                      History
+                      Timeline
                     </button>
                   </td>
                 </tr>
@@ -218,7 +295,7 @@ export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number })
       </div>
 
       {/* Pagination */}
-      <div className="flex items-center justify-between text-xs text-slate-400">
+      <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
         <span className="font-mono-tabular">
           Page {page} of {totalPages}
         </span>
@@ -226,72 +303,93 @@ export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number })
           <button
             disabled={page <= 1}
             onClick={() => load(page - 1)}
-            className="px-3 py-1.5 rounded border border-slate-800 disabled:opacity-40 hover:bg-slate-800"
+            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             Previous
           </button>
           <button
             disabled={page >= totalPages}
             onClick={() => load(page + 1)}
-            className="px-3 py-1.5 rounded border border-slate-800 disabled:opacity-40 hover:bg-slate-800"
+            className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800"
           >
             Next
           </button>
         </div>
       </div>
 
-      {/* Item Observation History Drawer */}
-      {selectedHistory && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-black/65">
-          <div className="w-full max-w-xl bg-[#111827] border-l border-slate-800 h-full overflow-y-auto p-6 space-y-5">
-            <div className="flex items-start justify-between gap-3 border-b border-slate-800 pb-4">
-              <div className="min-w-0">
-                <h3 className="text-base font-semibold text-slate-100">{selectedHistory.item.title}</h3>
-                <a
-                  href={selectedHistory.item.canonical_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-xs text-sky-400 hover:underline mt-1"
+      {/* Item History Drawer */}
+      <AnimatePresence>
+        {selectedHistory && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 flex justify-end bg-slate-900/50 dark:bg-black/65 backdrop-blur-[1px]"
+          >
+            <motion.div
+              initial={{ x: 24, opacity: 0 }}
+              animate={{ x: 0, opacity: 1 }}
+              exit={{ x: 24, opacity: 0 }}
+              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              className="w-full max-w-xl bg-white dark:bg-[#111927] border-l border-slate-200 dark:border-slate-800 h-full overflow-y-auto p-6 space-y-5 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+                <div className="min-w-0">
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    {selectedHistory.item.title}
+                  </h3>
+                  <a
+                    href={selectedHistory.item.canonical_url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-sky-600 dark:text-sky-400 hover:underline mt-1"
+                  >
+                    <span className="truncate max-w-sm">{selectedHistory.item.canonical_url}</span>
+                    <ExternalLink className="w-3 h-3 shrink-0" />
+                  </a>
+                </div>
+                <button
+                  onClick={() => setSelectedHistory(null)}
+                  className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white"
                 >
-                  <span className="truncate max-w-sm">{selectedHistory.item.canonical_url}</span>
-                  <ExternalLink className="w-3 h-3 shrink-0" />
-                </a>
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button onClick={() => setSelectedHistory(null)} className="p-1.5 text-slate-400 hover:text-white">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <div>
-              <h4 className="text-xs font-semibold text-slate-300 mb-2">
-                Observations ({selectedHistory.observations.length})
-              </h4>
-              <div className="space-y-2">
-                {selectedHistory.observations.map((obs) => (
-                  <div key={obs.id} className="p-3 rounded bg-[#0B0F17] border border-slate-800 text-xs space-y-1">
-                    <div className="flex justify-between text-slate-400 font-mono-tabular">
-                      <span>Run #{obs.run_id}</span>
-                      <span>{formatTimestamp(obs.observed_at)}</span>
-                    </div>
-                    {obs.price_numeric !== null && (
-                      <div className="text-emerald-400 font-mono-tabular">
-                        Observed Price: {Number(obs.price_numeric).toFixed(2)}
+              <div>
+                <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                  Check Timeline ({selectedHistory.observations.length})
+                </h4>
+                <div className="space-y-2">
+                  {selectedHistory.observations.map((obs) => (
+                    <div
+                      key={obs.id}
+                      className="p-3 rounded-xl bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 text-xs space-y-1"
+                    >
+                      <div className="flex justify-between text-slate-500 dark:text-slate-400 font-mono-tabular">
+                        <span>Check #{obs.run_id}</span>
+                        <span>{formatTimestamp(obs.observed_at)}</span>
                       </div>
-                    )}
-                    <div className="text-slate-500 font-mono-tabular truncate">Hash: {obs.content_hash}</div>
-                  </div>
-                ))}
+                      {obs.price_numeric !== null && (
+                        <div className="text-emerald-700 dark:text-emerald-400 font-mono-tabular font-semibold">
+                          Recorded Price: {Number(obs.price_numeric).toFixed(2)}
+                        </div>
+                      )}
+                    </div>
+                  ))}
+                </div>
               </div>
-            </div>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
 
-export function DatasetsView() {
-  const [name, setName] = useState('omniradar-intelligence-dataset');
+export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
+  const [name, setName] = useState('my-omniradar-data');
   const [format, setFormat] = useState<'csv' | 'json' | 'excel_xml'>('csv');
   const [moduleSlug, setModuleSlug] = useState('');
   const [deduplicate, setDeduplicate] = useState(true);
@@ -305,8 +403,11 @@ export function DatasetsView() {
     'canonical_url',
     'last_seen_at',
   ]);
-  const [history, setHistory] = useState<any[]>([]);
+  const [history, setHistory] = useState<any[]>(() => api.peekExportHistory()?.exports || []);
+  const [refreshing, setRefreshing] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [exportStatus, setExportStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const ALL_FIELDS = [
     'id',
@@ -326,13 +427,22 @@ export function DatasetsView() {
     'observation_count',
   ];
 
-  const loadHistory = () => {
-    api.getExportHistory().then((d) => setHistory(d.exports)).catch(() => {});
+  const loadHistory = async (forceFresh = false) => {
+    setRefreshing(true);
+    setError(null);
+    try {
+      const d = await api.getExportHistory(forceFresh);
+      setHistory(d.exports);
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not load download history right now.'));
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   useEffect(() => {
-    loadHistory();
-  }, []);
+    void loadHistory(refreshTrigger > 0);
+  }, [refreshTrigger]);
 
   const toggleField = (f: string) => {
     setSelectedFields((prev) => (prev.includes(f) ? prev.filter((x) => x !== f) : [...prev, f]));
@@ -340,142 +450,185 @@ export function DatasetsView() {
 
   const handleGenerate = async () => {
     setExportStatus(null);
-    const res = await api.generateExport({
-      format,
-      name: name.trim() || 'omniradar-dataset',
-      filters: {
-        moduleSlug: moduleSlug || undefined,
-        fields: selectedFields,
-        deduplicateByUrl: deduplicate,
-      },
-    });
-    triggerDownload(res.blob, res.filename);
-    setExportStatus(
-      `Generated ${res.filename}: ${res.totalRows} exported row(s), ${res.skippedRows} skipped/deduplicated.`
-    );
-    loadHistory();
+    setError(null);
+    setExporting(true);
+    try {
+      const res = await api.generateExport({
+        format,
+        name: name.trim() || 'omniradar-data',
+        filters: {
+          moduleSlug: moduleSlug || undefined,
+          fields: selectedFields,
+          deduplicateByUrl: deduplicate,
+        },
+      });
+      triggerDownload(res.blob, res.filename);
+      setExportStatus(
+        `Downloaded ${res.filename}: ${res.totalRows} rows saved (${res.skippedRows} duplicate rows skipped).`
+      );
+      await loadHistory();
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not create your export file right now.'));
+    } finally {
+      setExporting(false);
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-100">Dataset Builder & Exports</h2>
-        <p className="text-xs text-slate-400">
-          Select modules, normalize fields, deduplicate URLs, and export CSV, JSON, or Excel datasets.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Download Spreadsheets & Data</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Choose which information to include and download clean files ready for Excel, Google Sheets, or any app.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void loadHistory(true)}
+          disabled={refreshing}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+        </button>
       </div>
 
-      <div className="p-5 rounded-lg bg-[#111827] border border-slate-800 space-y-5">
+      {error && (
+        <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/20 text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void loadHistory(true)}
+            className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-500/40 font-semibold whitespace-nowrap shrink-0"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
+
+      <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-5 shadow-xs">
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Dataset Name</label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">File Name</label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100"
+              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
             />
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Module Filter</label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Category</label>
             <select
               value={moduleSlug}
               onChange={(e) => setModuleSlug(e.target.value)}
-              className="w-full px-3 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100"
+              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
             >
-              <option value="">All Collected Modules</option>
-              <option value="price_tracker">Price Tracker</option>
-              <option value="job_monitor">Job Monitor</option>
-              <option value="news_aggregator">News & Articles</option>
-              <option value="research_monitor">Research Monitor</option>
-              <option value="competitor_monitor">Competitor Monitor</option>
-              <option value="custom_monitor">Custom Monitor</option>
+              <option value="">Everything Saved</option>
+              <option value="price_tracker">Price Drops</option>
+              <option value="job_monitor">Job Openings</option>
+              <option value="news_aggregator">News & Blogs</option>
+              <option value="research_monitor">Research Papers</option>
+              <option value="competitor_monitor">Competitors</option>
+              <option value="custom_monitor">Custom Watchers</option>
             </select>
           </div>
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1.5">Export Format</label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+              File Format
+            </label>
             <select
               value={format}
               onChange={(e) => setFormat(e.target.value as any)}
-              className="w-full px-3 py-2 text-xs bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100"
+              className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
             >
-              <option value="csv">CSV (.csv)</option>
-              <option value="json">Structured JSON (.json)</option>
-              <option value="excel_xml">Excel Spreadsheet (.xls)</option>
+              <option value="csv">Spreadsheet (CSV for Excel / Sheets)</option>
+              <option value="excel_xml">Excel File (.xls)</option>
+              <option value="json">Structured Data (.json)</option>
             </select>
           </div>
         </div>
 
         <div>
-          <label className="block text-xs font-medium text-slate-300 mb-2">Included Fields</label>
+          <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+            Columns to Include
+          </label>
           <div className="flex flex-wrap gap-2">
             {ALL_FIELDS.map((f) => (
               <button
                 key={f}
                 type="button"
                 onClick={() => toggleField(f)}
-                className={`px-2.5 py-1 text-xs font-mono-tabular rounded border transition-colors ${
+                className={`px-2.5 py-1 text-xs rounded-lg border transition-colors ${
                   selectedFields.includes(f)
-                    ? 'border-sky-500 bg-sky-500/15 text-sky-300'
-                    : 'border-slate-800 bg-[#0B0F17] text-slate-500'
+                    ? 'border-sky-500 bg-sky-50 dark:bg-sky-500/15 text-sky-700 dark:text-sky-300 font-medium'
+                    : 'border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B111B] text-slate-500 dark:text-slate-400'
                 }`}
               >
-                {f}
+                {FIELD_LABELS[f] || f}
               </button>
             ))}
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-800">
-          <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-100 dark:border-slate-800">
+          <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
             <input
               type="checkbox"
               checked={deduplicate}
               onChange={(e) => setDeduplicate(e.target.checked)}
-              className="rounded border-slate-600 bg-slate-900"
+              className="rounded border-slate-300 dark:border-slate-600"
             />
-            <span>Deduplicate rows by canonical URL (reports skipped count)</span>
+            <span>Remove duplicate website links automatically</span>
           </label>
           <button
-            onClick={handleGenerate}
-            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-lg bg-sky-500 text-slate-950 hover:bg-sky-400 whitespace-nowrap"
+            onClick={() => void handleGenerate()}
+            disabled={exporting}
+            className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 disabled:opacity-60 whitespace-nowrap"
           >
-            <FileSpreadsheet className="w-4 h-4" />
-            <span>Build & Download Dataset</span>
+            {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
+            <span>{exporting ? 'Creating File...' : 'Create & Download File'}</span>
           </button>
         </div>
 
         {exportStatus && (
-          <div className="p-3 rounded bg-emerald-950/30 border border-emerald-500/40 text-xs text-emerald-300">
+          <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-500/40 text-xs text-emerald-700 dark:text-emerald-300">
             {exportStatus}
           </div>
         )}
       </div>
 
-      <div className="p-5 rounded-lg bg-[#111827] border border-slate-800 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-100">Dataset Generation History</h3>
+      <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-3">
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Previous Downloads</h3>
         {history.length === 0 ? (
-          <p className="text-xs text-slate-500">No datasets exported yet.</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">No files downloaded yet.</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-800 text-slate-400">
+              <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
-                  <th className="py-2 font-medium">Dataset</th>
+                  <th className="py-2 font-medium">File Name</th>
                   <th className="py-2 font-medium">Format</th>
                   <th className="py-2 font-medium text-right">Rows</th>
                   <th className="py-2 font-medium text-right">Skipped</th>
-                  <th className="py-2 font-medium text-right">Created</th>
+                  <th className="py-2 font-medium text-right">Date</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-800/80">
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                 {history.map((h) => (
                   <tr key={h.id}>
-                    <td className="py-2 text-slate-200">{h.name}</td>
-                    <td className="py-2 font-mono-tabular text-slate-400 uppercase">{h.format}</td>
-                    <td className="py-2 text-right font-mono-tabular text-slate-200">{h.total_rows}</td>
-                    <td className="py-2 text-right font-mono-tabular text-slate-400">{h.skipped_rows}</td>
-                    <td className="py-2 text-right font-mono-tabular text-slate-400">
+                    <td className="py-2.5 text-slate-800 dark:text-slate-200 font-medium">{h.name}</td>
+                    <td className="py-2.5 font-mono-tabular text-slate-500 dark:text-slate-400 uppercase">
+                      {h.format}
+                    </td>
+                    <td className="py-2.5 text-right font-mono-tabular text-slate-800 dark:text-slate-200">
+                      {h.total_rows}
+                    </td>
+                    <td className="py-2.5 text-right font-mono-tabular text-slate-500 dark:text-slate-400">
+                      {h.skipped_rows}
+                    </td>
+                    <td className="py-2.5 text-right font-mono-tabular text-slate-500 dark:text-slate-400">
                       {formatTimestamp(h.created_at)}
                     </td>
                   </tr>
@@ -489,25 +642,47 @@ export function DatasetsView() {
   );
 }
 
-export function ReportsView() {
+export function ReportsView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
   const [days, setDays] = useState(7);
   const [moduleSlug, setModuleSlug] = useState('');
-  const [report, setReport] = useState<Awaited<ReturnType<typeof api.getReportSummary>> | null>(null);
+  const [report, setReport] = useState<Awaited<ReturnType<typeof api.getReportSummary>> | null>(() =>
+    api.peekReportSummary(7, '')
+  );
+  const [loading, setLoading] = useState(() => !api.peekReportSummary(7, ''));
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [aiBrief, setAiBrief] = useState<{ text: string; provider: string; model: string } | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
+  const load = async (forceFresh = false) => {
+    const cached = !forceFresh ? api.peekReportSummary(days, moduleSlug) : null;
+    if (cached) setReport(cached);
+    if (cached || report) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await api.getReportSummary(days, moduleSlug, forceFresh);
+      setReport(res);
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not load activity summary right now.'));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
   useEffect(() => {
     setAiBrief(null);
     setAiError(null);
-    api.getReportSummary(days, moduleSlug).then(setReport).catch(() => {});
-  }, [days, moduleSlug]);
+    void load(refreshTrigger > 0);
+  }, [days, moduleSlug, refreshTrigger]);
 
   const downloadReportJson = () => {
     if (!report) return;
     const payload = aiBrief ? { ...report, aiExecutiveBrief: aiBrief } : report;
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    triggerDownload(blob, `omniradar-report-${days}d.json`);
+    triggerDownload(blob, `omniradar-summary-${days}d.json`);
   };
 
   const handleGenerateAiDigest = async () => {
@@ -520,7 +695,7 @@ export function ReportsView() {
       });
       setAiBrief({ text: res.text, provider: res.provider, model: res.model });
     } catch (err) {
-      setAiError(err instanceof Error ? err.message : 'AI Executive Brief unavailable.');
+      setAiError(toFriendlyErrorMessage(err, 'AI summary is unavailable right now.'));
     } finally {
       setAiLoading(false);
     }
@@ -530,114 +705,152 @@ export function ReportsView() {
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">Intelligence Reports & Digests</h2>
-          <p className="text-xs text-slate-400">
-            Deterministic collection summaries from SQLite, with optional multi-provider AI executive synthesis.
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Activity Summaries</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Clear overview of everything discovered and updated, plus an optional one-click AI briefing.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <select
             value={days}
             onChange={(e) => setDays(Number(e.target.value))}
-            className="px-3 py-1.5 text-xs bg-[#111827] border border-slate-800 rounded-lg text-slate-200"
+            className="px-3 py-1.5 text-xs bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200"
           >
-            <option value={1}>Daily (24 hours)</option>
-            <option value={7}>Weekly (7 days)</option>
-            <option value={30}>Monthly (30 days)</option>
+            <option value={1}>Last 24 hours</option>
+            <option value={7}>Last 7 days</option>
+            <option value={30}>Last 30 days</option>
           </select>
           <select
             value={moduleSlug}
             onChange={(e) => setModuleSlug(e.target.value)}
-            className="px-3 py-1.5 text-xs bg-[#111827] border border-slate-800 rounded-lg text-slate-200"
+            className="px-3 py-1.5 text-xs bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200"
           >
-            <option value="">All Modules</option>
-            <option value="price_tracker">Price Tracker</option>
-            <option value="job_monitor">Job Monitor</option>
-            <option value="news_aggregator">News & Articles</option>
-            <option value="research_monitor">Research Monitor</option>
-            <option value="competitor_monitor">Competitor Monitor</option>
+            <option value="">All Categories</option>
+            <option value="price_tracker">Price Drops</option>
+            <option value="job_monitor">Job Openings</option>
+            <option value="news_aggregator">News & Blogs</option>
+            <option value="research_monitor">Research Papers</option>
+            <option value="competitor_monitor">Competitors</option>
           </select>
           <button
-            onClick={handleGenerateAiDigest}
+            type="button"
+            onClick={() => void load(true)}
+            disabled={loading || refreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
+          <button
+            onClick={() => void handleGenerateAiDigest()}
             disabled={aiLoading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-sky-500/40 bg-sky-500/10 text-sky-300 hover:bg-sky-500/20 disabled:opacity-50 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-sky-200 dark:border-sky-500/40 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 disabled:opacity-50 whitespace-nowrap shrink-0"
           >
             {aiLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Bot className="w-3.5 h-3.5" />}
-            <span>{aiLoading ? 'Synthesizing...' : 'Generate AI Brief'}</span>
+            <span>{aiLoading ? 'Writing...' : 'Create AI Summary'}</span>
           </button>
           <button
             onClick={downloadReportJson}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800 whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export Report</span>
+            <span>Save Copy</span>
           </button>
         </div>
       </div>
 
-      {report && (
+      {error && (
+        <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/20 text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-500/40 font-semibold whitespace-nowrap shrink-0"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
+
+      {loading && !report ? (
+        <div className="h-44 rounded-xl bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 animate-pulse" />
+      ) : report && (
         <div className="space-y-5">
-          <div className="p-5 rounded-lg bg-[#111827] border border-slate-800 space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-              <span>Digest Summary (Local Deterministic Engine)</span>
+          <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-2 shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span>Automatic Summary</span>
               <span>
-                AI Engine:{' '}
+                AI Assistant:{' '}
                 {report.aiRuntime?.configured
-                  ? `${report.aiRuntime.description} (${report.aiRuntime.model})`
-                  : 'Not configured (optional — configure GEMINI_API_KEY or AI_PROVIDER in .env)'}
+                  ? `Connected (${report.aiRuntime.model})`
+                  : 'Optional (works fine without AI)'}
               </span>
             </div>
-            <p className="text-sm text-slate-100">{report.deterministicSummary}</p>
+            <p className="text-sm text-slate-900 dark:text-slate-100">{report.deterministicSummary}</p>
           </div>
 
           {aiError && (
-            <div className="p-4 rounded-lg border border-slate-700 bg-[#111827] text-xs text-slate-300">
+            <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#111927] text-xs text-slate-600 dark:text-slate-300">
               {aiError}
             </div>
           )}
 
           {aiBrief && (
-            <div className="p-5 rounded-lg bg-[#111827] border border-sky-500/40 space-y-2.5">
-              <div className="flex items-center justify-between text-xs text-sky-300">
+            <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-sky-200 dark:border-sky-500/40 space-y-2.5">
+              <div className="flex items-center justify-between text-xs text-sky-700 dark:text-sky-300">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <Bot className="w-4 h-4" />
-                  <span>AI Executive Intelligence Brief</span>
+                  <span>AI Written Summary</span>
                 </span>
-                <span className="font-mono-tabular text-slate-400">
+                <span className="font-mono-tabular text-slate-500 dark:text-slate-400">
                   {aiBrief.provider} · {aiBrief.model}
                 </span>
               </div>
-              <div className="text-sm text-slate-200 whitespace-pre-wrap leading-relaxed">{aiBrief.text}</div>
+              <div className="text-sm text-slate-800 dark:text-slate-200 whitespace-pre-wrap leading-relaxed">
+                {aiBrief.text}
+              </div>
             </div>
           )}
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="p-5 rounded-lg bg-[#111827] border border-slate-800 space-y-3">
-              <h3 className="text-sm font-semibold text-slate-100">Change Events Breakdown</h3>
+            <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">What Changed</h3>
               {report.changesByType.length === 0 ? (
-                <p className="text-xs text-slate-500">No changes detected in this window.</p>
+                <p className="text-xs text-slate-500 dark:text-slate-400">No changes found in this time range.</p>
               ) : (
                 <div className="space-y-2 text-xs">
                   {report.changesByType.map((c) => (
-                    <div key={c.change_type} className="flex justify-between py-1 border-b border-slate-800/70">
-                      <span className="capitalize text-slate-300">{c.change_type.replace(/_/g, ' ')}</span>
-                      <span className="font-mono-tabular text-slate-100">{c.count}</span>
+                    <div
+                      key={c.change_type}
+                      className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800/70"
+                    >
+                      <span className="capitalize text-slate-700 dark:text-slate-300">
+                        {c.change_type.replace(/_/g, ' ')}
+                      </span>
+                      <span className="font-mono-tabular font-semibold text-slate-900 dark:text-slate-100">
+                        {c.count}
+                      </span>
                     </div>
                   ))}
                 </div>
               )}
             </div>
 
-            <div className="p-5 rounded-lg bg-[#111827] border border-slate-800 space-y-3">
-              <h3 className="text-sm font-semibold text-slate-100">Failed Runs Diagnostics</h3>
+            <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-3">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Sites With Issues</h3>
               {report.failedRuns.length === 0 ? (
-                <p className="text-xs text-emerald-400">Zero failed collection runs in this period.</p>
+                <p className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
+                  All checks ran cleanly in this period.
+                </p>
               ) : (
                 <div className="space-y-2 text-xs">
                   {report.failedRuns.map((f) => (
-                    <div key={f.id} className="p-2.5 rounded bg-[#0B0F17] border border-slate-800">
-                      <div className="font-medium text-rose-300">{f.source_name}</div>
-                      <div className="text-slate-400 mt-0.5">{f.error_message}</div>
+                    <div
+                      key={f.id}
+                      className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800"
+                    >
+                      <div className="font-semibold text-rose-700 dark:text-rose-300">{f.source_name}</div>
+                      <div className="text-slate-600 dark:text-slate-400 mt-0.5">{f.error_message}</div>
                     </div>
                   ))}
                 </div>
@@ -650,62 +863,111 @@ export function ReportsView() {
   );
 }
 
-export function NotificationsView({ onDataChanged }: { onDataChanged: () => void }) {
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [loading, setLoading] = useState(true);
+export function NotificationsView({
+  refreshTrigger = 0,
+  onDataChanged,
+}: {
+  refreshTrigger?: number;
+  onDataChanged: () => void;
+}) {
+  const [notifications, setNotifications] = useState<NotificationItem[]>(
+    () => api.peekNotifications()?.notifications || []
+  );
+  const [loading, setLoading] = useState(() => !api.peekNotifications());
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const load = async () => {
-    setLoading(true);
+  const load = async (forceFresh = false) => {
+    if (notifications.length > 0) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
     try {
-      const res = await api.getNotifications();
+      const res = await api.getNotifications(forceFresh);
       setNotifications(res.notifications);
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not load your alerts right now.'));
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    void load(refreshTrigger > 0);
+  }, [refreshTrigger]);
 
   const markRead = async (id: number) => {
-    await api.markNotificationRead(id);
-    await load();
-    onDataChanged();
+    setError(null);
+    try {
+      await api.markNotificationRead(id);
+      await load();
+      onDataChanged();
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not mark alert as read right now.'));
+    }
   };
 
   const markAll = async () => {
-    await api.markAllNotificationsRead();
-    await load();
-    onDataChanged();
+    setError(null);
+    try {
+      await api.markAllNotificationsRead();
+      await load();
+      onDataChanged();
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not update alerts right now.'));
+    }
   };
 
   return (
     <div className="space-y-5">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-100">Notification Center</h2>
-          <p className="text-xs text-slate-400">
-            In-app alerts and delivery attempt logs across Telegram, Discord, ntfy.sh, Slack, and Email.
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Alert Inbox</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Important price drops, new openings, and updates sent right to your inbox and connected apps.
           </p>
         </div>
-        <button
-          onClick={markAll}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800"
-        >
-          <Check className="w-3.5 h-3.5" />
-          <span>Mark All Read</span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            disabled={loading || refreshing}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+          </button>
+          <button
+            onClick={() => void markAll()}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <Check className="w-3.5 h-3.5" />
+            <span>Mark All Read</span>
+          </button>
+        </div>
       </div>
 
-      {loading ? (
-        <div className="h-44 rounded-lg bg-[#111827] border border-slate-800 animate-pulse" />
+      {error && (
+        <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/20 text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-500/40 font-semibold whitespace-nowrap shrink-0"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
+
+      {loading && notifications.length === 0 ? (
+        <div className="h-44 rounded-xl bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 animate-pulse" />
       ) : notifications.length === 0 ? (
-        <div className="p-10 rounded-lg bg-[#111827] border border-slate-800 text-center space-y-2">
-          <Bell className="w-6 h-6 text-slate-500 mx-auto" />
-          <p className="text-sm font-medium text-slate-200">No notifications yet</p>
-          <p className="text-xs text-slate-400">
-            Alerts appear here automatically when monitored tasks discover new items or price/content changes.
+        <div className="p-10 rounded-2xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 text-center space-y-2">
+          <Bell className="w-6 h-6 text-slate-400 mx-auto" />
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No alerts yet</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Alerts appear here automatically whenever a website matches your alert conditions.
           </p>
         </div>
       ) : (
@@ -713,23 +975,25 @@ export function NotificationsView({ onDataChanged }: { onDataChanged: () => void
           {notifications.map((n) => (
             <div
               key={n.id}
-              className={`p-4 rounded-lg border ${
-                n.is_read ? 'bg-[#111827]/70 border-slate-800/80' : 'bg-[#111827] border-sky-500/40'
+              className={`p-4 rounded-xl border transition-colors ${
+                n.is_read
+                  ? 'bg-white/80 dark:bg-[#111927]/70 border-slate-200/80 dark:border-slate-800/80'
+                  : 'bg-white dark:bg-[#111927] border-sky-300 dark:border-sky-500/40 shadow-xs'
               } space-y-2`}
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-sm font-semibold text-slate-100">{n.title}</div>
-                  <p className="text-xs text-slate-300 mt-0.5">{n.message}</p>
+                  <div className="text-sm font-semibold text-slate-900 dark:text-slate-100">{n.title}</div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 mt-0.5">{n.message}</p>
                 </div>
                 <div className="flex items-center gap-3 shrink-0">
-                  <span className="text-xs font-mono-tabular text-slate-500">
+                  <span className="text-xs font-mono-tabular text-slate-400 dark:text-slate-500">
                     {formatTimestamp(n.created_at)}
                   </span>
                   {!n.is_read && (
                     <button
-                      onClick={() => markRead(n.id)}
-                      className="px-2.5 py-1 text-xs rounded border border-slate-700 text-slate-200 hover:bg-slate-800"
+                      onClick={() => void markRead(n.id)}
+                      className="px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
                     >
                       Mark Read
                     </button>
@@ -737,10 +1001,11 @@ export function NotificationsView({ onDataChanged }: { onDataChanged: () => void
                 </div>
               </div>
               {n.deliveries.length > 0 && (
-                <div className="flex flex-wrap gap-3 pt-1 text-xs text-slate-500">
+                <div className="flex flex-wrap gap-3 pt-1 text-xs text-slate-500 dark:text-slate-400">
                   {n.deliveries.map((d) => (
                     <span key={d.id}>
-                      {d.provider}: <span className="text-slate-300">{d.status.replace(/_/g, ' ')}</span>
+                      {d.provider}:{' '}
+                      <span className="text-slate-700 dark:text-slate-300">{d.status.replace(/_/g, ' ')}</span>
                     </span>
                   ))}
                 </div>
@@ -753,51 +1018,106 @@ export function NotificationsView({ onDataChanged }: { onDataChanged: () => void
   );
 }
 
-export function IntegrationsView() {
-  const [integrations, setIntegrations] = useState<IntegrationStatus[]>([]);
-  const [ntfyUrl, setNtfyUrl] = useState('');
+export function IntegrationsView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
+  const initialIntg = api.peekIntegrations();
+  const [integrations, setIntegrations] = useState<IntegrationStatus[]>(() => initialIntg?.integrations || []);
+  const [ntfyUrl, setNtfyUrl] = useState(() => initialIntg?.preferences.ntfy_topic_url || '');
   const [testResult, setTestResult] = useState<Record<string, { status: string; detail: string }>>({});
+  const [loading, setLoading] = useState(() => !initialIntg);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
 
-  const load = async () => {
-    const res = await api.getIntegrations();
-    setIntegrations(res.integrations);
-    setNtfyUrl(res.preferences.ntfy_topic_url || '');
+  const load = async (forceFresh = false) => {
+    if (integrations.length > 0) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await api.getIntegrations(forceFresh);
+      setIntegrations(res.integrations);
+      setNtfyUrl(res.preferences.ntfy_topic_url || '');
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not load connection settings right now.'));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    void load(refreshTrigger > 0);
+  }, [refreshTrigger]);
 
   const handleSaveNtfy = async () => {
     setSaving(true);
+    setError(null);
+    setSavedNotice(null);
     try {
       await api.saveNotificationSettings({ ntfy_topic_url: ntfyUrl.trim() });
       await load();
+      setSavedNotice('Alert link saved.');
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not save your alert link right now.'));
     } finally {
       setSaving(false);
     }
   };
 
   const handleTest = async (id: string) => {
-    const res = await api.testIntegration(id);
-    setTestResult((prev) => ({ ...prev, [id]: { status: res.status, detail: res.detail } }));
+    setError(null);
+    try {
+      const res = await api.testIntegration(id);
+      setTestResult((prev) => ({ ...prev, [id]: { status: res.status, detail: res.detail } }));
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not send test alert right now.'));
+    }
   };
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-100">Integrations & Alert Channels</h2>
-        <p className="text-xs text-slate-400">
-          Every external integration is optional. Unconfigured providers honestly report their setup requirements and never fake delivery.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Connect Messaging & Apps</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Everything works locally without external accounts. Optionally connect phone push alerts, chat apps, or AI assistants below.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load(true)}
+          disabled={loading || refreshing}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+        </button>
       </div>
 
+      {error && (
+        <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/20 text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-500/40 font-semibold whitespace-nowrap shrink-0"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
+
       {/* Zero-cost ntfy.sh quick config */}
-      <div className="p-5 rounded-lg bg-[#111827] border border-slate-800 space-y-3">
-        <h3 className="text-sm font-semibold text-slate-100">Free Push Alerts via ntfy.sh</h3>
-        <p className="text-xs text-slate-400">
-          Enter any public ntfy topic URL (for example <span className="font-mono-tabular">https://ntfy.sh/omniradar-your-topic</span>) to receive phone and desktop notifications without creating an account.
+      <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-3 shadow-xs">
+        <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+          Free Phone & Desktop Alerts (ntfy.sh)
+        </h3>
+        <p className="text-xs text-slate-600 dark:text-slate-400">
+          Pick any secret topic name (for example{' '}
+          <span className="font-mono-tabular text-slate-800 dark:text-slate-200">
+            https://ntfy.sh/omniradar-my-alerts
+          </span>
+          ) to receive instant notifications on your phone without signing up or paying anything.
         </p>
         <div className="flex flex-col sm:flex-row gap-2.5">
           <input
@@ -805,75 +1125,113 @@ export function IntegrationsView() {
             value={ntfyUrl}
             onChange={(e) => setNtfyUrl(e.target.value)}
             placeholder="https://ntfy.sh/your-private-topic-name"
-            className="flex-1 px-3 py-2 text-xs font-mono-tabular bg-[#0B0F17] border border-slate-700 rounded-lg text-slate-100"
+            className="flex-1 px-3.5 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
           />
           <button
-            onClick={handleSaveNtfy}
+            onClick={() => void handleSaveNtfy()}
             disabled={saving}
-            className="px-4 py-2 text-xs font-semibold rounded-lg bg-sky-500 text-slate-950 hover:bg-sky-400 whitespace-nowrap"
+            className="px-4 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 whitespace-nowrap"
           >
-            {saving ? 'Saving...' : 'Save ntfy Topic'}
+            {saving ? 'Saving...' : 'Save Alert Link'}
           </button>
         </div>
+        {savedNotice && <div className="text-xs text-emerald-700 dark:text-emerald-400">{savedNotice}</div>}
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {integrations.map((intg) => (
-          <div key={intg.id} className="p-4 rounded-lg bg-[#111827] border border-slate-800 space-y-3">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <h4 className="text-sm font-semibold text-slate-100">{intg.name}</h4>
-                <p className="text-xs text-slate-400 mt-0.5">{intg.description}</p>
+      {loading && integrations.length === 0 ? (
+        <div className="h-48 rounded-xl bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 animate-pulse" />
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {integrations.map((intg) => (
+            <div
+              key={intg.id}
+              className="p-4 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-3 shadow-xs"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-semibold text-slate-900 dark:text-slate-100">{intg.name}</h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{intg.description}</p>
+                </div>
+                <StatusLabel status={intg.status} />
               </div>
-              <StatusLabel status={intg.status} />
+
+              <div className="text-xs text-slate-700 dark:text-slate-300">{intg.details}</div>
+
+              {intg.requiredEnvVars.length > 0 && (
+                <div className="text-xs text-slate-400 dark:text-slate-500 font-mono-tabular">
+                  Setup key (.env): {intg.requiredEnvVars.join(', ')}
+                </div>
+              )}
+
+              {intg.category === 'notification' && (
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800">
+                  <button
+                    onClick={() => void handleTest(intg.id)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    <span>Send Test Alert</span>
+                  </button>
+                  {testResult[intg.id] && (
+                    <span
+                      className="text-xs text-slate-600 dark:text-slate-300 truncate max-w-[240px]"
+                      title={testResult[intg.id].detail}
+                    >
+                      {testResult[intg.id].status}: {testResult[intg.id].detail}
+                    </span>
+                  )}
+                </div>
+              )}
             </div>
-
-            <div className="text-xs text-slate-300">{intg.details}</div>
-
-            {intg.requiredEnvVars.length > 0 && (
-              <div className="text-xs text-slate-500 font-mono-tabular">
-                Env: {intg.requiredEnvVars.join(', ')}
-              </div>
-            )}
-
-            {intg.category === 'notification' && (
-              <div className="flex items-center justify-between pt-2 border-t border-slate-800">
-                <button
-                  onClick={() => handleTest(intg.id)}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs rounded border border-slate-700 text-slate-200 hover:bg-slate-800"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  <span>Test Delivery</span>
-                </button>
-                {testResult[intg.id] && (
-                  <span className="text-xs text-slate-300 truncate max-w-[240px]" title={testResult[intg.id].detail}>
-                    {testResult[intg.id].status}: {testResult[intg.id].detail}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
 
-export function SettingsView({ onDataChanged }: { onDataChanged: () => void }) {
-  const [settings, setSettings] = useState<Awaited<ReturnType<typeof api.getSettings>> | null>(null);
+export function SettingsView({
+  refreshTrigger = 0,
+  onDataChanged,
+}: {
+  refreshTrigger?: number;
+  onDataChanged: () => void;
+}) {
+  const [settings, setSettings] = useState<Awaited<ReturnType<typeof api.getSettings>> | null>(() =>
+    api.peekSettings()
+  );
+  const [loading, setLoading] = useState(() => !api.peekSettings());
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [restoreMsg, setRestoreMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const load = () => {
-    api.getSettings().then(setSettings).catch(() => {});
+  const load = async (forceFresh = false) => {
+    if (settings) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+    try {
+      const res = await api.getSettings(forceFresh);
+      setSettings(res);
+    } catch (err) {
+      setError(toFriendlyErrorMessage(err, 'Could not load backup and safety settings right now.'));
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    void load(refreshTrigger > 0);
+  }, [refreshTrigger]);
 
   const handleBackupDownload = async () => {
-    const { blob, filename } = await api.downloadBackup();
-    triggerDownload(blob, filename);
+    setError(null);
+    try {
+      const { blob, filename } = await api.downloadBackup();
+      triggerDownload(blob, filename);
+    } catch (err) {
+      setRestoreMsg({ ok: false, text: toFriendlyErrorMessage(err, 'Could not download backup right now.') });
+    }
   };
 
   const handleRestoreFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -882,10 +1240,10 @@ export function SettingsView({ onDataChanged }: { onDataChanged: () => void }) {
     try {
       const res = await api.restoreBackup(file);
       setRestoreMsg({ ok: true, text: res.message });
-      load();
+      await load();
       onDataChanged();
     } catch (err) {
-      setRestoreMsg({ ok: false, text: err instanceof Error ? err.message : 'Restore failed.' });
+      setRestoreMsg({ ok: false, text: toFriendlyErrorMessage(err, 'Restore failed.') });
     } finally {
       e.target.value = '';
     }
@@ -893,60 +1251,84 @@ export function SettingsView({ onDataChanged }: { onDataChanged: () => void }) {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h2 className="text-lg font-semibold text-slate-100">Settings, Backups & Security</h2>
-        <p className="text-xs text-slate-400">
-          Local-first database management, runtime policies, and security audit log.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Backups & Safety</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            Your saved websites, prices, and alerts stay privately on your computer. Back up or restore them anytime.
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => void load(true)}
+          disabled={loading || refreshing}
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-60 whitespace-nowrap shrink-0"
+        >
+          <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+          <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+        </button>
       </div>
 
-      {settings && (
+      {error && (
+        <div className="p-3.5 rounded-xl border border-rose-200 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/20 text-xs text-rose-700 dark:text-rose-200 flex items-center justify-between gap-3">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => void load(true)}
+            className="px-3 py-1 rounded-lg bg-white dark:bg-slate-900 border border-rose-200 dark:border-rose-500/40 font-semibold whitespace-nowrap shrink-0"
+          >
+            Try Again
+          </button>
+        </div>
+      )}
+
+      {loading && !settings ? (
+        <div className="h-44 rounded-xl bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 animate-pulse" />
+      ) : settings && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="p-5 rounded-lg bg-[#111827] border border-slate-800 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-              <Database className="w-4 h-4 text-sky-400" />
-              <span>SQLite Persistence & Backup</span>
+          <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-3 shadow-xs">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <Database className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              <span>Local Storage & Backups</span>
             </div>
-            <div className="text-xs text-slate-400 space-y-1">
+            <div className="text-xs text-slate-600 dark:text-slate-400 space-y-1.5">
               <div>
-                Database Path: <span className="font-mono-tabular text-slate-200">{settings.dbPath}</span>
+                Saved on this device at:{' '}
+                <span className="font-mono-tabular text-slate-800 dark:text-slate-200">{settings.dbPath}</span>
               </div>
               <div>
-                Auth Mode:{' '}
-                <span className="font-mono-tabular text-amber-300">
-                  {settings.authMode} (local single-user; not multi-tenant production auth)
-                </span>
+                Mode: <span className="font-medium text-emerald-700 dark:text-emerald-400">Private local desktop mode</span>
               </div>
               <div>
-                Minimum Interval: <span className="font-mono-tabular">{settings.minIntervalMinutes}m</span> · Max
-                Concurrent Fetches: <span className="font-mono-tabular">{settings.maxConcurrentFetches}</span>
+                Fastest check allowed:{' '}
+                <span className="font-mono-tabular">Every {settings.minIntervalMinutes} minutes</span>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <button
                 onClick={handleBackupDownload}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-sky-500 text-slate-950 hover:bg-sky-400"
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950"
               >
                 <Download className="w-3.5 h-3.5" />
-                <span>Download SQLite Backup (.db)</span>
+                <span>Download Backup File</span>
               </button>
 
-              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-slate-700 text-slate-200 hover:bg-slate-800 cursor-pointer">
+              <label className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer">
                 <Upload className="w-3.5 h-3.5" />
-                <span>Restore Backup (.db)</span>
+                <span>Restore From Backup</span>
                 <input type="file" accept=".db,.sqlite" onChange={handleRestoreFile} className="hidden" />
               </label>
             </div>
-            <p className="text-xs text-slate-500">
-              Store downloaded backups outside the project folder. Restoration validates the SQLite header and schema before replacing data.
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Save your backup file in a safe folder like Documents or OneDrive. Only valid OMNIRADAR backup files are accepted on restore.
             </p>
             {restoreMsg && (
               <div
-                className={`p-3 rounded text-xs border ${
+                className={`p-3 rounded-xl text-xs border ${
                   restoreMsg.ok
-                    ? 'border-emerald-500/40 bg-emerald-950/30 text-emerald-300'
-                    : 'border-rose-500/40 bg-rose-950/30 text-rose-300'
+                    ? 'border-emerald-200 dark:border-emerald-500/40 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300'
+                    : 'border-rose-200 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/30 text-rose-700 dark:text-rose-300'
                 }`}
               >
                 {restoreMsg.text}
@@ -954,26 +1336,29 @@ export function SettingsView({ onDataChanged }: { onDataChanged: () => void }) {
             )}
           </div>
 
-          <div className="p-5 rounded-lg bg-[#111827] border border-slate-800 space-y-3">
-            <div className="flex items-center gap-2 text-sm font-semibold text-slate-100">
-              <Shield className="w-4 h-4 text-sky-400" />
-              <span>Security & SSRF Protection Log</span>
+          <div className="p-5 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 space-y-3 shadow-xs">
+            <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
+              <Shield className="w-4 h-4 text-sky-600 dark:text-sky-400" />
+              <span>Safety Guardrails</span>
             </div>
-            <p className="text-xs text-slate-400">
-              Requests to localhost, private IPv4/IPv6 ranges, cloud metadata endpoints, and disallowed robots.txt paths are blocked automatically.
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              OMNIRADAR automatically blocks unsafe or private local network links and respects website rules before fetching pages.
             </p>
             {settings.securityLogs.length === 0 ? (
-              <p className="text-xs text-slate-500">No blocked requests recorded.</p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">No blocked links recorded.</p>
             ) : (
               <div className="max-h-52 overflow-y-auto space-y-2">
                 {settings.securityLogs.map((log) => (
-                  <div key={log.id} className="p-2.5 rounded bg-[#0B0F17] border border-slate-800 text-xs">
-                    <div className="flex justify-between text-rose-300 font-mono-tabular">
+                  <div
+                    key={log.id}
+                    className="p-2.5 rounded-xl bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800 text-xs"
+                  >
+                    <div className="flex justify-between text-rose-700 dark:text-rose-300 font-mono-tabular">
                       <span>{log.event_type}</span>
-                      <span className="text-slate-500">{formatTimestamp(log.created_at)}</span>
+                      <span className="text-slate-400 dark:text-slate-500">{formatTimestamp(log.created_at)}</span>
                     </div>
-                    <div className="text-slate-400 truncate mt-0.5">{log.target_url}</div>
-                    <div className="text-slate-500 mt-0.5">{log.detail}</div>
+                    <div className="text-slate-700 dark:text-slate-300 truncate mt-0.5">{log.target_url}</div>
+                    <div className="text-slate-500 dark:text-slate-400 mt-0.5">{log.detail}</div>
                   </div>
                 ))}
               </div>

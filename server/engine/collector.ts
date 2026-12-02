@@ -267,6 +267,8 @@ export async function executeCollectionRun(params: {
           conditionCfg
         );
 
+        const normalizedFields = rec.image_url ? { ...rec.fields, image_url: rec.image_url } : rec.fields;
+
         let itemId: number;
         if (!existing) {
           const ins = insertItem.run(
@@ -278,7 +280,7 @@ export async function executeCollectionRun(params: {
             rec.title,
             rec.summary,
             contentHash,
-            JSON.stringify(rec.fields),
+            JSON.stringify(normalizedFields),
             rec.raw_excerpt,
             rec.price_numeric,
             rec.currency,
@@ -317,7 +319,7 @@ export async function executeCollectionRun(params: {
               rec.title,
               rec.summary,
               contentHash,
-              JSON.stringify(rec.fields),
+              JSON.stringify(normalizedFields),
               rec.raw_excerpt,
               rec.price_numeric,
               rec.currency,

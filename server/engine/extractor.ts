@@ -121,6 +121,97 @@ function buildDefaultHtmlRules(moduleSlug: string): FieldRule[] {
   ];
 }
 
+function extractJsonLdSignals($: cheerio.CheerioAPI): {
+  title?: string;
+  description?: string;
+  price?: string;
+  currency?: string;
+  availability?: string;
+  image?: string;
+  author?: string;
+  location?: string;
+  published_at?: string;
+} {
+  const out: {
+    title?: string;
+    description?: string;
+    price?: string;
+    currency?: string;
+    availability?: string;
+    image?: string;
+    author?: string;
+    location?: string;
+    published_at?: string;
+  } = {};
+
+  const visit = (node: unknown) => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach(visit);
+      return;
+    }
+    const obj = node as Record<string, unknown>;
+    if (Array.isArray(obj['@graph'])) {
+      visit(obj['@graph']);
+    }
+    if (!out.title && typeof obj.name === 'string') out.title = cleanText(obj.name);
+    if (!out.title && typeof obj.headline === 'string') out.title = cleanText(obj.headline);
+    if (!out.title && typeof obj.title === 'string') out.title = cleanText(obj.title);
+    if (!out.description && typeof obj.description === 'string') {
+      out.description = cleanText(obj.description).slice(0, 400);
+    }
+    if (!out.published_at && typeof obj.datePublished === 'string') {
+      out.published_at = obj.datePublished;
+    }
+    if (!out.image) {
+      if (typeof obj.image === 'string') out.image = obj.image;
+      else if (Array.isArray(obj.image) && typeof obj.image[0] === 'string') out.image = obj.image[0];
+      else if (obj.image && typeof obj.image === 'object' && typeof (obj.image as any).url === 'string') {
+        out.image = (obj.image as any).url;
+      }
+    }
+    if (!out.author && obj.author) {
+      if (typeof obj.author === 'string') out.author = cleanText(obj.author);
+      else if (typeof (obj.author as any).name === 'string') out.author = cleanText((obj.author as any).name);
+    }
+    if (!out.author && obj.hiringOrganization && typeof (obj.hiringOrganization as any).name === 'string') {
+      out.author = cleanText((obj.hiringOrganization as any).name);
+    }
+    if (!out.location && obj.jobLocation && typeof (obj.jobLocation as any).address === 'object') {
+      const addr = (obj.jobLocation as any).address;
+      const locParts = [addr?.addressLocality, addr?.addressRegion, addr?.addressCountry].filter(Boolean);
+      if (locParts.length > 0) out.location = cleanText(locParts.join(', '));
+    }
+    const offers = obj.offers;
+    if (offers) {
+      const firstOffer = Array.isArray(offers) ? offers[0] : offers;
+      if (firstOffer && typeof firstOffer === 'object') {
+        const fo = firstOffer as Record<string, unknown>;
+        if (!out.price && (fo.price !== undefined || fo.lowPrice !== undefined)) {
+          const cur = typeof fo.priceCurrency === 'string' ? `${fo.priceCurrency} ` : '';
+          out.price = `${cur}${fo.price ?? fo.lowPrice}`;
+          if (typeof fo.priceCurrency === 'string') out.currency = fo.priceCurrency;
+        }
+        if (!out.availability && typeof fo.availability === 'string') {
+          out.availability = fo.availability.replace(/^https?:\/\/schema\.org\//i, '').replace(/([A-Z])/g, ' $1').trim();
+        }
+      }
+    }
+  };
+
+  $('script[type="application/ld+json"]').each((_, el) => {
+    const raw = $(el).contents().text();
+    if (!raw) return;
+    try {
+      visit(JSON.parse(raw));
+    } catch {
+      // ignore malformed third-party JSON-LD
+    }
+  });
+
+  return out;
+}
+
 export function extractFromHtml(
   html: string,
   baseUrl: string,
@@ -130,6 +221,35 @@ export function extractFromHtml(
 ): ExtractionResult {
   const $ = cheerio.load(html);
   const warnings: string[] = [];
+
+  // Extract structured JSON-LD & OpenGraph signals BEFORE stripping scripts
+  const jsonLd = extractJsonLdSignals($);
+  const ogTitle = cleanText($('meta[property="og:title"]').attr('content') || $('meta[name="twitter:title"]').attr('content'));
+  const ogDesc = cleanText($('meta[property="og:description"]').attr('content') || $('meta[name="description"]').attr('content'));
+  const ogImage = cleanText($('meta[property="og:image"]').attr('content'));
+  const ogPrice = cleanText(
+    $('meta[property="product:price:amount"]').attr('content') ||
+      $('meta[property="og:price:amount"]').attr('content')
+  );
+  const ogCurrency = cleanText(
+    $('meta[property="product:price:currency"]').attr('content') ||
+      $('meta[property="og:price:currency"]').attr('content')
+  );
+  const ogPublished = cleanText($('meta[property="article:published_time"]').attr('content'));
+
+  let nextDataText = '';
+  const nextRaw = $('script#__NEXT_DATA__').contents().text();
+  if (nextRaw && nextRaw.length < 300_000) {
+    try {
+      const parsedNext = JSON.parse(nextRaw);
+      const props = parsedNext?.props?.pageProps;
+      if (props && typeof props === 'object') {
+        nextDataText = cleanText(JSON.stringify(props).replace(/[{}"[\]]/g, ' ')).slice(0, 600);
+      }
+    } catch {
+      // ignore
+    }
+  }
 
   // Strip ignored selectors and non-content noise
   $('script, style, noscript, svg').remove();
@@ -173,10 +293,14 @@ export function extractFromHtml(
         }
       }
 
-      const rawPrice = fieldMap.price || '';
+      const rawPrice =
+        fieldMap.price ||
+        (cleanText(scope.text()).match(/([$£€₹]\s*[0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]{2})?)/)?.[1] ?? '');
       const parsedPrice = parsePriceValue(rawPrice);
       const itemUrl =
         normalizeUrl(fieldMap.url || scope.find('a').first().attr('href') || baseUrl, baseUrl) || baseUrl;
+      const rawImg = fieldMap.image || scope.find('img').first().attr('src') || '';
+      const itemImage = rawImg ? normalizeUrl(rawImg, baseUrl) || rawImg : null;
       const title =
         fieldMap.title ||
         cleanText(scope.find('h1, h2, h3, a').first().text()) ||
@@ -196,12 +320,32 @@ export function extractFromHtml(
         author: fieldMap.author || null,
         location: fieldMap.location || null,
         published_at: normalizeTimestamp(fieldMap.published_at),
-        image_url: fieldMap.image || null,
+        image_url: itemImage,
         fields: fieldMap,
         raw_excerpt: cleanText(scope.text()).slice(0, 600),
       });
     });
   } else {
+    if (sourceType === 'auto' && (!cfg.fields || cfg.fields.length === 0)) {
+      const autoCardSelectors = [
+        '.product_pod',
+        '[data-component="product"]',
+        'article',
+        '.job-listing',
+        '.posting',
+        'tr.athing',
+        'li.item',
+      ];
+      for (const sel of autoCardSelectors) {
+        const matched = $(sel);
+        if (matched.length >= 3) {
+          return extractFromHtml(html, baseUrl, 'html', moduleSlug, {
+            ...cfg,
+            item_selector: sel,
+          });
+        }
+      }
+    }
     // Single-page extraction
     const fieldMap: Record<string, string> = {};
     const rootScope = $('html');
@@ -218,25 +362,61 @@ export function extractFromHtml(
     }
 
     if (!fieldMap.title) {
-      fieldMap.title = cleanText($('h1').first().text()) || cleanText($('title').text()) || baseUrl;
+      fieldMap.title =
+        jsonLd.title ||
+        ogTitle ||
+        cleanText($('h1').first().text()) ||
+        cleanText($('title').text()) ||
+        baseUrl;
+    }
+
+    if (!fieldMap.summary && (jsonLd.description || ogDesc)) {
+      fieldMap.summary = jsonLd.description || ogDesc;
+    }
+
+    if (!fieldMap.price && (jsonLd.price || ogPrice)) {
+      fieldMap.price = jsonLd.price || (ogCurrency ? `${ogCurrency} ${ogPrice}` : ogPrice);
+    }
+
+    if (!fieldMap.availability && jsonLd.availability) {
+      fieldMap.availability = jsonLd.availability;
+    }
+
+    if (!fieldMap.image && (jsonLd.image || ogImage)) {
+      const rawImg = jsonLd.image || ogImage;
+      fieldMap.image = normalizeUrl(rawImg, baseUrl) || rawImg;
+    }
+
+    if (!fieldMap.author && jsonLd.author) {
+      fieldMap.author = jsonLd.author;
+    }
+
+    if (!fieldMap.location && jsonLd.location) {
+      fieldMap.location = jsonLd.location;
+    }
+
+    if (!fieldMap.published_at && (jsonLd.published_at || ogPublished)) {
+      fieldMap.published_at = jsonLd.published_at || ogPublished;
     }
 
     // Fallback price scan if user configured price rule that missed or price tracker mode
-    if (!fieldMap.price && (moduleSlug === 'price_tracker' || moduleSlug === 'competitor_monitor')) {
+    if (!fieldMap.price && (moduleSlug === 'price_tracker' || moduleSlug === 'competitor_monitor' || sourceType === 'auto')) {
       const bodyMatch = $('body')
         .text()
-        .match(/([$£€]\s*[0-9]{1,4}(?:,[0-9]{3})*(?:\.[0-9]{2})?)/);
+        .match(/([$£€₹]\s*[0-9]{1,5}(?:,[0-9]{3})*(?:\.[0-9]{2})?)/);
       if (bodyMatch) {
         fieldMap.price = bodyMatch[1];
       }
     }
 
     const parsedPrice = parsePriceValue(fieldMap.price);
-    const bodyExcerpt = cleanText(fieldMap.content || $('main').text() || $('body').text()).slice(0, 1200);
+    const bodyExcerpt = cleanText(
+      fieldMap.content || $('main').text() || $('article').text() || $('body').text() || nextDataText
+    ).slice(0, 1200);
 
     if (rules.some((r) => r.required && !fieldMap[r.field])) {
       const missing = rules.filter((r) => r.required && !fieldMap[r.field]).map((r) => r.field);
-      warnings.push(`Required fields did not match any content: ${missing.join(', ')}.`);
+      warnings.push(`Some custom fields did not match on this page: ${missing.join(', ')}.`);
     }
 
     records.push({
@@ -244,7 +424,7 @@ export function extractFromHtml(
       summary: fieldMap.summary || bodyExcerpt.slice(0, 320),
       url: normalizeUrl(fieldMap.url || baseUrl, baseUrl) || baseUrl,
       price_numeric: parsedPrice.numeric,
-      currency: parsedPrice.currency,
+      currency: parsedPrice.currency || ogCurrency || jsonLd.currency || null,
       availability: fieldMap.availability || null,
       author: fieldMap.author || null,
       location: fieldMap.location || null,

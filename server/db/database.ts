@@ -97,6 +97,12 @@ export function initializeDatabase(customDbPath?: string): DatabaseSync {
 
   const db = new DatabaseSync(targetPath);
   db.exec('PRAGMA journal_mode = WAL;');
+  db.exec('PRAGMA synchronous = NORMAL;');
+  db.exec('PRAGMA temp_store = MEMORY;');
+  db.exec('PRAGMA cache_size = -16000;');
+  if (targetPath !== ':memory:') {
+    db.exec('PRAGMA mmap_size = 134217728;');
+  }
   db.exec('PRAGMA foreign_keys = ON;');
 
   db.exec(`
@@ -319,12 +325,19 @@ export function initializeDatabase(customDbPath?: string): DatabaseSync {
     );
 
     CREATE INDEX IF NOT EXISTS idx_sources_module ON sources(module_slug);
+    CREATE INDEX IF NOT EXISTS idx_sources_status ON sources(status);
+    CREATE INDEX IF NOT EXISTS idx_sources_updated ON sources(updated_at DESC);
     CREATE INDEX IF NOT EXISTS idx_tasks_active_next ON monitoring_tasks(is_active, next_run_at);
+    CREATE INDEX IF NOT EXISTS idx_tasks_source_active ON monitoring_tasks(source_id, is_active);
     CREATE INDEX IF NOT EXISTS idx_runs_source_started ON collection_runs(source_id, started_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_runs_status_started ON collection_runs(status, started_at DESC);
     CREATE INDEX IF NOT EXISTS idx_items_module_seen ON collected_items(module_slug, last_seen_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_items_source_seen ON collected_items(source_id, last_seen_at DESC);
     CREATE INDEX IF NOT EXISTS idx_items_hash ON collected_items(content_hash);
     CREATE INDEX IF NOT EXISTS idx_price_item_time ON price_history(item_id, observed_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_price_source_obs ON price_history(source_id, observed_at DESC);
     CREATE INDEX IF NOT EXISTS idx_changes_detected ON change_events(detected_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_changes_module_detected ON change_events(module_slug, detected_at DESC);
     CREATE INDEX IF NOT EXISTS idx_notifications_read ON notifications(is_read, created_at DESC);
   `);
 

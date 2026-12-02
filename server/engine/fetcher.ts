@@ -16,7 +16,7 @@ export interface FetchResult {
 }
 
 const domainLastFetch = new Map<string, number>();
-const MIN_DOMAIN_GAP_MS = 1000;
+const MIN_DOMAIN_GAP_MS = 400;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -37,6 +37,7 @@ export interface SafeFetchOptions {
   respectRobots?: boolean;
   timeoutMs?: number;
   maxRetries?: number;
+  skipDomainDelay?: boolean;
   customHeaders?: Record<string, string>;
   fetchImpl?: typeof fetch;
   lookupFn?: (hostname: string) => Promise<Array<{ address: string; family: number }>>;
@@ -81,23 +82,25 @@ export async function safeFetch(
         body: '',
         elapsedMs: Date.now() - start,
         errorCategory: 'robots_blocked',
-        errorMessage: robots.reason || 'Access disallowed by robots.txt.',
-        suggestion: 'Check whether the publisher offers an official RSS/Atom feed or public API.',
+        errorMessage: 'This website asks automated tools not to read this specific page.',
+        suggestion: 'Try copying a public RSS/news feed link from the site, or uncheck public access rules only if you have permission.',
       };
     }
   }
 
-  // Polite per-domain throttling
-  try {
-    const hostname = new URL(currentUrl).hostname;
-    const lastTs = domainLastFetch.get(hostname) || 0;
-    const wait = MIN_DOMAIN_GAP_MS - (Date.now() - lastTs);
-    if (wait > 0 && !options.fetchImpl) {
-      await sleep(wait);
+  // Polite per-domain throttling (bypassed on explicit interactive preview/test clicks)
+  if (!options.skipDomainDelay) {
+    try {
+      const hostname = new URL(currentUrl).hostname;
+      const lastTs = domainLastFetch.get(hostname) || 0;
+      const wait = MIN_DOMAIN_GAP_MS - (Date.now() - lastTs);
+      if (wait > 0 && !options.fetchImpl) {
+        await sleep(wait);
+      }
+      domainLastFetch.set(hostname, Date.now());
+    } catch {
+      // ignore
     }
-    domainLastFetch.set(hostname, Date.now());
-  } catch {
-    // ignore
   }
 
   let attempt = 0;
@@ -147,8 +150,8 @@ export async function safeFetch(
               body: '',
               elapsedMs: Date.now() - start,
               errorCategory: 'ssrf_blocked',
-              errorMessage: `Redirect destination blocked by SSRF protection: ${hopCheck.reason}`,
-              suggestion: 'Verify the target URL does not redirect to an internal address.',
+              errorMessage: `This link redirected to a private or restricted local address (${hopCheck.reason}).`,
+              suggestion: 'Please enter a direct public website link.',
             };
           }
           target = hopCheck.normalizedUrl;
@@ -171,8 +174,8 @@ export async function safeFetch(
           body: '',
           elapsedMs: Date.now() - start,
           errorCategory: 'too_many_redirects',
-          errorMessage: 'Exceeded maximum of 5 HTTP redirects.',
-          suggestion: 'Use the final canonical destination URL directly.',
+          errorMessage: 'This website redirected too many times before loading.',
+          suggestion: 'Open the link in your browser first, then paste the final page address.',
         };
       }
 
@@ -185,9 +188,9 @@ export async function safeFetch(
           body: '',
           elapsedMs: Date.now() - start,
           errorCategory: 'http_403_blocked',
-          errorMessage: `Target returned HTTP ${response.status} (access denied or automated protection).`,
+          errorMessage: `This website declined automated access (HTTP ${response.status}).`,
           suggestion:
-            'OMNIRADAR does not bypass authentication or anti-bot protections. Use an official RSS/Atom feed or authorized API if available.',
+            'Sites with login walls or strict bot blockers may still offer a public RSS feed or shareable page link.',
         };
       }
 
@@ -270,8 +273,17 @@ export async function safeFetch(
         elapsedMs: Date.now() - start,
       };
     } catch (err) {
-      if (attempt < maxRetries) {
-        await sleep(500 * Math.pow(2, attempt));
+      const errMsg = err instanceof Error ? err.message : 'Unknown error';
+      const causeCode = (err as { cause?: { code?: string }; code?: string })?.cause?.code || (err as { code?: string })?.code || '';
+      const isNonTransient =
+        causeCode === 'ENOTFOUND' ||
+        causeCode === 'ECONNREFUSED' ||
+        causeCode === 'ERR_INVALID_URL' ||
+        errMsg.includes('ENOTFOUND') ||
+        errMsg.includes('ECONNREFUSED');
+
+      if (!isNonTransient && attempt < maxRetries) {
+        await sleep(400 * Math.pow(2, attempt));
         attempt += 1;
         continue;
       }
@@ -286,7 +298,7 @@ export async function safeFetch(
         errorCategory: isAbort ? 'timeout' : 'network_error',
         errorMessage: isAbort
           ? `Request timed out after ${timeoutMs}ms.`
-          : `Network failure: ${err instanceof Error ? err.message : 'Unknown error'}`,
+          : `Network failure: ${errMsg}`,
         suggestion: 'Check network connectivity and confirm the target site is online.',
       };
     }

@@ -17,7 +17,7 @@ export type NavSection =
   | 'integrations'
   | 'settings';
 
-export type SourceType = 'html' | 'rss' | 'atom' | 'json' | 'api' | 'browser';
+export type SourceType = 'auto' | 'html' | 'rss' | 'atom' | 'json' | 'api' | 'browser';
 
 export interface FieldRule {
   field: string;
@@ -202,6 +202,7 @@ export interface SourceInspectionResponse {
       availability: string | null;
       author: string | null;
       location: string | null;
+      image_url?: string | null;
       fields: Record<string, string>;
     }>;
     warnings: string[];

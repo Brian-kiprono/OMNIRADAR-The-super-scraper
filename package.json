@@ -1,7 +1,16 @@
 {
   "name": "omniradar",
-  "private": true,
   "version": "1.0.0",
+  "description": "Open-source, local-first universal web monitoring and intelligence platform.",
+  "license": "MIT",
+  "keywords": [
+    "web-monitoring",
+    "price-tracker",
+    "change-detection",
+    "rss-reader",
+    "local-first",
+    "open-source"
+  ],
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",

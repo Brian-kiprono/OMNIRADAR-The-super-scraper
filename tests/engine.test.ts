@@ -112,6 +112,36 @@ describe('OMNIRADAR Extraction, Normalization, Deduplication & Change Detection'
     const jsonPayload = JSON.stringify({ items: [{ id: 'a1', title: 'Release v2', price: 29.5 }] });
     const jsonRes = runExtraction(jsonPayload, 'application/json', 'https://api.example.com/releases', 'json', 'custom_monitor');
     expect(jsonRes.records[0].price_numeric).toBe(29.5);
+
+    const jsonLdHtml = `
+      <html>
+        <head>
+          <meta property="og:image" content="https://cdn.example.com/headphones.jpg" />
+          <script type="application/ld+json">
+            {"@context":"https://schema.org","@type":"Product","name":"Wireless ANC Headphones","offers":{"@type":"Offer","price":"199.95","priceCurrency":"USD","availability":"https://schema.org/InStock"}}
+          </script>
+        </head>
+        <body><div>Store Page</div></body>
+      </html>
+    `;
+    const ldRes = runExtraction(jsonLdHtml, 'text/html', 'https://shop.example.com/anc', 'auto', 'price_tracker');
+    expect(ldRes.records).toHaveLength(1);
+    expect(ldRes.records[0].title).toBe('Wireless ANC Headphones');
+    expect(ldRes.records[0].price_numeric).toBe(199.95);
+    expect(ldRes.records[0].currency).toBe('USD');
+    expect(ldRes.records[0].availability).toBe('In Stock');
+    expect(ldRes.records[0].image_url).toBe('https://cdn.example.com/headphones.jpg');
+
+    const gridHtml = `
+      <html><body>
+        <article><h2><a href="/p/1">Item One</a></h2><span>$19.00</span></article>
+        <article><h2><a href="/p/2">Item Two</a></h2><span>$29.00</span></article>
+        <article><h2><a href="/p/3">Item Three</a></h2><span>$39.00</span></article>
+      </body></html>
+    `;
+    const autoGrid = runExtraction(gridHtml, 'text/html', 'https://shop.example.com/', 'auto', 'price_tracker');
+    expect(autoGrid.records).toHaveLength(3);
+    expect(autoGrid.records[1].price_numeric).toBe(29);
   });
 
   it('runs end-to-end collection, deduplicates identical runs, detects price drops, notifies, and exports CSV safely', async () => {
@@ -335,9 +365,76 @@ describe('OMNIRADAR Universal AI Runtime & API Routes', () => {
         body: JSON.stringify({ url: 'https://example.com' }),
       });
       expect(aiSuggestRes.status).toBe(503);
+
+      const createAutoRes = await fetch(`${base}/api/sources`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: 'Auto Watch Test',
+          url: 'https://example.com/deals',
+          source_type: 'auto',
+          module_slug: 'price_tracker',
+          create_task: false,
+          run_immediately: false,
+        }),
+      });
+      expect(createAutoRes.status).toBe(201);
+      const createdJson = (await createAutoRes.json()) as { source: { source_type: string } };
+      expect(createdJson.source.source_type).toBe('auto');
+
+      const badIdRes = await fetch(`${base}/api/sources/not-a-number`);
+      expect(badIdRes.status).toBe(400);
+
+      const badTaskIdRes = await fetch(`${base}/api/tasks/abc/run`, { method: 'POST' });
+      expect(badTaskIdRes.status).toBe(400);
+
+      const notFoundRes = await fetch(`${base}/api/does-not-exist`);
+      expect(notFoundRes.status).toBe(404);
+      const notFoundJson = (await notFoundRes.json()) as { error: string };
+      expect(notFoundJson.error).toBeTruthy();
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+
+  it('handles malformed JSON cleanly via server createApp() error boundary', async () => {
+    const { createApp } = await import('../server.ts');
+    const app = await createApp();
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+
+    try {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      const badJsonRes = await fetch(`http://127.0.0.1:${port}/api/sources`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{"broken_json": ',
+      });
+      expect(badJsonRes.status).toBe(400);
+      const errBody = (await badJsonRes.json()) as { error: string };
+      expect(errBody.error).toContain('Invalid JSON');
+
+      // Verify gzip compression and consolidated overview/analytics responses
+      const ovRes = await fetch(`http://127.0.0.1:${port}/api/overview`, {
+        headers: { 'Accept-Encoding': 'gzip' },
+      });
+      expect(ovRes.status).toBe(200);
+      const ovJson = (await ovRes.json()) as { stats: { totalSources: number } };
+      expect(ovJson.stats.totalSources).toBe(0);
+
+      const tplRes = await fetch(`http://127.0.0.1:${port}/api/starter-templates`, {
+        headers: { 'Accept-Encoding': 'gzip' },
+      });
+      expect(tplRes.status).toBe(200);
+      expect(tplRes.headers.get('content-encoding')).toBe('gzip');
+      const tplJson = (await tplRes.json()) as { templates: unknown[] };
+      expect(tplJson.templates.length).toBeGreaterThanOrEqual(5);
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
 });
+
 

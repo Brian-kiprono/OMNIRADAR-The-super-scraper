@@ -3,12 +3,23 @@ import { validateOutboundUrl } from './ssrf.ts';
 
 interface RobotsCacheEntry {
   fetchedAt: number;
+  ttlMs: number;
   disallowPaths: string[];
   allowPaths: string[];
 }
 
 const robotsCache = new Map<string, RobotsCacheEntry>();
 const CACHE_TTL_MS = 15 * 60 * 1000;
+const FAILED_CACHE_TTL_MS = 2 * 60 * 1000;
+const MAX_ROBOTS_CACHE_ENTRIES = 500;
+
+function setRobotsCache(origin: string, entry: RobotsCacheEntry): void {
+  if (robotsCache.size >= MAX_ROBOTS_CACHE_ENTRIES && !robotsCache.has(origin)) {
+    const oldestKey = robotsCache.keys().next().value;
+    if (oldestKey) robotsCache.delete(oldestKey);
+  }
+  robotsCache.set(origin, entry);
+}
 
 export interface RobotsCheckResult {
   allowed: boolean;
@@ -98,7 +109,7 @@ export async function checkRobotsTxt(targetUrl: string): Promise<RobotsCheckResu
 
   const origin = parsed.origin;
   const cached = robotsCache.get(origin);
-  if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
+  if (cached && Date.now() - cached.fetchedAt < cached.ttlMs) {
     const allowed = isPathAllowedByRules(parsed.pathname || '/', cached.disallowPaths, cached.allowPaths);
     return allowed
       ? { allowed: true }
@@ -116,7 +127,7 @@ export async function checkRobotsTxt(targetUrl: string): Promise<RobotsCheckResu
 
   try {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 5000);
+    const timer = setTimeout(() => controller.abort(), 2500);
     const res = await fetch(robotsUrl, {
       method: 'GET',
       headers: { 'User-Agent': config.userAgent },
@@ -126,15 +137,21 @@ export async function checkRobotsTxt(targetUrl: string): Promise<RobotsCheckResu
     clearTimeout(timer);
 
     if (res.status === 404 || res.status === 410 || res.status >= 500) {
-      robotsCache.set(origin, { fetchedAt: Date.now(), disallowPaths: [], allowPaths: [] });
+      setRobotsCache(origin, {
+        fetchedAt: Date.now(),
+        ttlMs: CACHE_TTL_MS,
+        disallowPaths: [],
+        allowPaths: [],
+      });
       return { allowed: true };
     }
 
     if (res.status >= 200 && res.status < 300) {
       const text = (await res.text()).slice(0, 100_000);
       const parsedRules = parseRobotsTxt(text);
-      robotsCache.set(origin, {
+      setRobotsCache(origin, {
         fetchedAt: Date.now(),
+        ttlMs: CACHE_TTL_MS,
         disallowPaths: parsedRules.disallowPaths,
         allowPaths: parsedRules.allowPaths,
       });
@@ -152,10 +169,21 @@ export async function checkRobotsTxt(targetUrl: string): Promise<RobotsCheckResu
           };
     }
 
-    robotsCache.set(origin, { fetchedAt: Date.now(), disallowPaths: [], allowPaths: [] });
+    setRobotsCache(origin, {
+      fetchedAt: Date.now(),
+      ttlMs: CACHE_TTL_MS,
+      disallowPaths: [],
+      allowPaths: [],
+    });
     return { allowed: true };
   } catch {
-    // Network timeout on robots.txt does not crash collection, allow cautiously
+    // Cache transient failure briefly so slow domains don't re-stall for 2.5s on subsequent clicks
+    setRobotsCache(origin, {
+      fetchedAt: Date.now(),
+      ttlMs: FAILED_CACHE_TTL_MS,
+      disallowPaths: [],
+      allowPaths: [],
+    });
     return { allowed: true };
   }
 }
