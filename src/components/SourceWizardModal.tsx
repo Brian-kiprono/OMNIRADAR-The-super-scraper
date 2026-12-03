@@ -9,12 +9,21 @@ import {
   Globe,
   Loader2,
   Plus,
+  Search,
   Sparkles,
   Trash2,
   Wand2,
   X,
 } from 'lucide-react';
+import { WebsiteDirectory } from './WebsiteDirectory';
 import { api, toFriendlyErrorMessage } from '../api/client';
+import {
+  CATEGORIES,
+  CATEGORY_GROUPS,
+  detectSuggestionFromUrl,
+  getCategoryAlertMode,
+  SOURCE_TYPE_OPTIONS,
+} from '../constants/categories';
 import type {
   FieldRule,
   SourceInspectionResponse,
@@ -32,17 +41,6 @@ interface SourceWizardModalProps {
   initialTemplate?: StarterTemplate | null;
   initialUrl?: string;
 }
-
-const MODULE_OPTIONS = [
-  { slug: 'price_tracker', label: 'Price Drops' },
-  { slug: 'job_monitor', label: 'Job Openings' },
-  { slug: 'news_aggregator', label: 'News & Blogs' },
-  { slug: 'website_changes', label: 'Page Changes' },
-  { slug: 'competitor_monitor', label: 'Competitors' },
-  { slug: 'research_monitor', label: 'Research Papers' },
-  { slug: 'social_monitor', label: 'Discussions' },
-  { slug: 'custom_monitor', label: 'Custom Watcher' },
-];
 
 const INTERVAL_OPTIONS = [
   { value: 5, label: 'Every 5 minutes (fastest)' },
@@ -84,13 +82,20 @@ export function SourceWizardModal({
   const [ignoredSelectors, setIgnoredSelectors] = useState('');
   const [fields, setFields] = useState<FieldRule[]>([]);
   const [intervalMinutes, setIntervalMinutes] = useState(60);
+
+  // Context-aware alert conditions
   const [priceBelow, setPriceBelow] = useState('');
+  const [minSalary, setMinSalary] = useState('');
+  const [minChangeWords, setMinChangeWords] = useState('');
   const [minDropPct, setMinDropPct] = useState('');
+  const [minChangePct, setMinChangePct] = useState('');
   const [keywordMatch, setKeywordMatch] = useState('');
   const [alertOnNew, setAlertOnNew] = useState(true);
   const [alertOnChange, setAlertOnChange] = useState(true);
-  const [templates, setTemplates] = useState<StarterTemplate[]>([]);
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null);
 
+  const [templates, setTemplates] = useState<StarterTemplate[]>([]);
+  const [directoryOpen, setDirectoryOpen] = useState(false);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [testing, setTesting] = useState(false);
   const [aiSuggesting, setAiSuggesting] = useState(false);
@@ -101,6 +106,13 @@ export function SourceWizardModal({
   const [inspection, setInspection] = useState<SourceInspectionResponse | null>(null);
 
   const autoTestedUrlRef = useRef<string>('');
+  const manualCategoryPickedRef = useRef<boolean>(false);
+  const manualTypePickedRef = useRef<boolean>(false);
+
+  const alertMode = getCategoryAlertMode(moduleSlug, url);
+  const selectedSourceTypeMeta =
+    SOURCE_TYPE_OPTIONS.find((opt) => opt.value === sourceType) || SOURCE_TYPE_OPTIONS[0];
+  const selectedCategoryMeta = CATEGORIES.find((c) => c.slug === moduleSlug);
 
   const runInspection = async (targetUrl: string, sType: SourceType, mSlug: string, robots: boolean) => {
     if (!targetUrl.trim()) {
@@ -138,6 +150,8 @@ export function SourceWizardModal({
   useEffect(() => {
     if (!isOpen) {
       autoTestedUrlRef.current = '';
+      manualCategoryPickedRef.current = false;
+      manualTypePickedRef.current = false;
       return;
     }
     setError(null);
@@ -145,9 +159,13 @@ export function SourceWizardModal({
     setAiRationale(null);
     setInspection(null);
     setShowAdvanced(false);
+    setDirectoryOpen(!editingSource && !initialTemplate && !initialUrl.trim());
+    setEditingTaskId(null);
     api.getStarterTemplates().then((d) => setTemplates(d.templates)).catch(() => {});
 
     if (editingSource) {
+      manualCategoryPickedRef.current = true;
+      manualTypePickedRef.current = true;
       setName(editingSource.name);
       setDescription(editingSource.description || '');
       setUrl(editingSource.url);
@@ -165,7 +183,36 @@ export function SourceWizardModal({
       ) {
         setShowAdvanced(true);
       }
+      api
+        .getSourceDetails(editingSource.id)
+        .then((details) => {
+          const primaryTask = details.tasks?.[0];
+          if (primaryTask) {
+            setEditingTaskId(primaryTask.id);
+            setIntervalMinutes(primaryTask.interval_minutes || 60);
+            const cond = primaryTask.condition_config || {};
+            setAlertOnNew(cond.alert_on_new !== false);
+            setAlertOnChange(cond.alert_on_change !== false);
+            setPriceBelow(cond.price_below !== null && cond.price_below !== undefined ? String(cond.price_below) : '');
+            setMinSalary(cond.min_salary !== null && cond.min_salary !== undefined ? String(cond.min_salary) : '');
+            setMinChangeWords(
+              cond.min_change_words !== null && cond.min_change_words !== undefined
+                ? String(cond.min_change_words)
+                : ''
+            );
+            setMinDropPct(
+              cond.min_drop_pct !== null && cond.min_drop_pct !== undefined ? String(cond.min_drop_pct) : ''
+            );
+            setMinChangePct(
+              cond.min_change_pct !== null && cond.min_change_pct !== undefined ? String(cond.min_change_pct) : ''
+            );
+            setKeywordMatch(cond.keyword_match || '');
+          }
+        })
+        .catch(() => {});
     } else if (initialTemplate) {
+      manualCategoryPickedRef.current = true;
+      manualTypePickedRef.current = true;
       setName(initialTemplate.name);
       setDescription(initialTemplate.description);
       setUrl(initialTemplate.url);
@@ -173,13 +220,29 @@ export function SourceWizardModal({
       setModuleSlug(initialTemplate.module_slug);
       setItemSelector(initialTemplate.extraction_config?.item_selector || '');
       setFields(initialTemplate.extraction_config?.fields || []);
+      setPriceBelow('');
+      setMinSalary('');
+      setMinChangeWords('');
+      setMinDropPct('');
+      setMinChangePct('');
+      setKeywordMatch('');
+      setAlertOnNew(true);
+      setAlertOnChange(true);
     } else {
       const startUrl = initialUrl.trim();
+      const suggested = startUrl ? detectSuggestionFromUrl(startUrl) : {};
+      const resolvedModule =
+        defaultModule !== 'custom_monitor' ? defaultModule : suggested.moduleSlug || defaultModule;
+      const resolvedType = suggested.sourceType || 'auto';
+
+      manualCategoryPickedRef.current = defaultModule !== 'custom_monitor';
+      manualTypePickedRef.current = false;
+
       setName(startUrl ? friendlySiteName(startUrl) : '');
       setDescription('');
       setUrl(startUrl);
-      setModuleSlug(defaultModule);
-      setSourceType('auto');
+      setModuleSlug(resolvedModule);
+      setSourceType(resolvedType);
       setRespectRobots(true);
       setItemSelector('');
       setItemsPath('');
@@ -188,19 +251,37 @@ export function SourceWizardModal({
       setFields([]);
       setIntervalMinutes(60);
       setPriceBelow('');
+      setMinSalary('');
+      setMinChangeWords('');
       setMinDropPct('');
+      setMinChangePct('');
       setKeywordMatch('');
       setAlertOnNew(true);
       setAlertOnChange(true);
 
       if (startUrl && autoTestedUrlRef.current !== startUrl) {
         autoTestedUrlRef.current = startUrl;
-        void runInspection(startUrl, 'auto', defaultModule, true);
+        void runInspection(startUrl, resolvedType, resolvedModule, true);
       }
     }
   }, [isOpen, editingSource, initialTemplate, defaultModule, initialUrl]);
 
+  const handleUrlChange = (nextUrl: string) => {
+    setUrl(nextUrl);
+    if (!editingSource && !initialTemplate && nextUrl.trim().length > 8) {
+      const suggested = detectSuggestionFromUrl(nextUrl);
+      if (!manualCategoryPickedRef.current && suggested.moduleSlug) {
+        setModuleSlug(suggested.moduleSlug);
+      }
+      if (!manualTypePickedRef.current && suggested.sourceType) {
+        setSourceType(suggested.sourceType);
+      }
+    }
+  };
+
   const applyTemplate = (tpl: StarterTemplate) => {
+    manualCategoryPickedRef.current = true;
+    manualTypePickedRef.current = true;
     setName(tpl.name);
     setDescription(tpl.description);
     setUrl(tpl.url);
@@ -208,6 +289,11 @@ export function SourceWizardModal({
     setModuleSlug(tpl.module_slug);
     setItemSelector(tpl.extraction_config?.item_selector || '');
     setFields(tpl.extraction_config?.fields || []);
+    setPriceBelow('');
+    setMinSalary('');
+    setMinChangeWords('');
+    setMinDropPct('');
+    setMinChangePct('');
     setInspection(null);
     setError(null);
   };
@@ -259,6 +345,36 @@ export function SourceWizardModal({
     }
   };
 
+  const buildConditionConfig = () => {
+    const base = {
+      alert_on_new: alertOnNew,
+      alert_on_change: alertOnChange,
+      keyword_match: keywordMatch.trim() || undefined,
+    };
+
+    if (alertMode === 'price') {
+      return {
+        ...base,
+        price_below: priceBelow ? Number(priceBelow) : null,
+        min_drop_pct: minDropPct ? Number(minDropPct) : null,
+      };
+    }
+
+    if (alertMode === 'salary') {
+      return {
+        ...base,
+        min_salary: minSalary ? Number(minSalary) : null,
+        min_drop_pct: minDropPct ? Number(minDropPct) : null,
+      };
+    }
+
+    return {
+      ...base,
+      min_change_words: minChangeWords ? Number(minChangeWords) : null,
+      min_change_pct: minChangePct ? Number(minChangePct) : null,
+    };
+  };
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!url.trim()) {
@@ -279,6 +395,7 @@ export function SourceWizardModal({
       .split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    const conditionConfig = buildConditionConfig();
 
     try {
       if (editingSource) {
@@ -292,6 +409,12 @@ export function SourceWizardModal({
           extraction_config: extractionConfig,
           ignored_selectors: ignoredList,
         });
+        if (editingTaskId) {
+          await api.updateTask(editingTaskId, {
+            interval_minutes: intervalMinutes,
+            condition_config: conditionConfig,
+          });
+        }
       } else {
         await api.createSource({
           name: finalName,
@@ -304,13 +427,7 @@ export function SourceWizardModal({
           ignored_selectors: ignoredList,
           create_task: true,
           interval_minutes: intervalMinutes,
-          condition_config: {
-            alert_on_new: alertOnNew,
-            alert_on_change: alertOnChange,
-            price_below: priceBelow ? Number(priceBelow) : null,
-            min_drop_pct: minDropPct ? Number(minDropPct) : null,
-            keyword_match: keywordMatch.trim() || undefined,
-          },
+          condition_config: conditionConfig,
           notification_channels: ['in_app'],
           run_immediately: true,
         });
@@ -359,7 +476,7 @@ export function SourceWizardModal({
                   {editingSource ? 'Edit Website Settings' : 'Watch a Website'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Paste any public link to preview what OMNIRADAR reads, then pick how often to check for changes.
+                  Paste any public link to preview what OMNIRADAR reads, pick your category, and choose when to notify you.
                 </p>
               </div>
               <button
@@ -374,23 +491,33 @@ export function SourceWizardModal({
 
             <form onSubmit={handleSave} className="overflow-y-auto px-6 py-5 space-y-5">
               {!editingSource && templates.length > 0 && (
-                <div>
-                  <div className="text-xs font-medium text-slate-500 dark:text-slate-400 mb-2">
-                    Quick Examples (Optional)
+                <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-[#0B111B] space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      <Search className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                      <span>Search & Pick from {templates.length} Ready Websites & Job Boards</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setDirectoryOpen((v) => !v)}
+                      className="text-xs font-semibold text-sky-600 dark:text-sky-400 hover:underline whitespace-nowrap"
+                    >
+                      {directoryOpen ? 'Hide Directory' : 'Browse All Websites'}
+                    </button>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    {templates.map((tpl) => (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => applyTemplate(tpl)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900/70 text-slate-700 dark:text-slate-300 hover:border-sky-400 dark:hover:border-sky-500/60 hover:text-sky-700 dark:hover:text-sky-300 transition-colors whitespace-nowrap shrink-0"
-                      >
-                        <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                        <span>{tpl.name}</span>
-                      </button>
-                    ))}
-                  </div>
+
+                  {directoryOpen && (
+                    <WebsiteDirectory
+                      templates={templates}
+                      compact
+                      primaryButtonLabel="Select & Preview Website"
+                      onWatchTemplate={(tpl) => {
+                        applyTemplate(tpl);
+                        setDirectoryOpen(false);
+                        void runInspection(tpl.url, tpl.source_type, tpl.module_slug, respectRobots);
+                      }}
+                    />
+                  )}
                 </div>
               )}
 
@@ -409,8 +536,8 @@ export function SourceWizardModal({
                   <input
                     type="url"
                     value={url}
-                    onChange={(e) => setUrl(e.target.value)}
-                    placeholder="https://example.com/product-or-news-page"
+                    onChange={(e) => handleUrlChange(e.target.value)}
+                    placeholder="https://example.com/product-or-job-or-news-page"
                     className="flex-1 px-3.5 py-2.5 text-sm bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500 transition-colors"
                     required
                   />
@@ -435,60 +562,98 @@ export function SourceWizardModal({
                     <span>Follow site’s public access rules</span>
                   </label>
                   <span className="text-xs text-slate-400 dark:text-slate-500">
-                    Works automatically on stores, blogs, news & feeds
+                    Works automatically on stores, job boards, tables, blogs & feeds
                   </span>
                 </div>
               </div>
 
-              {/* Step 2: Name & Category */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-                    What do you want to call this?
-                  </label>
-                  <input
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Sony Headphones Price Watch"
-                    className="w-full px-3.5 py-2 text-sm bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
-                  />
-                </div>
+              {/* Step 2: Name, Category & Reader Mode */}
+              <div className="space-y-2.5">
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                  <div className="md:col-span-4 min-w-0">
+                    <label
+                      htmlFor="wizard-name-input"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                    >
+                      What do you want to call this?
+                    </label>
+                    <input
+                      id="wizard-name-input"
+                      type="text"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Sony Headphones Price Watch"
+                      className="w-full px-3.5 py-2 text-sm bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-sky-500"
+                    />
+                  </div>
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+                  <div className="md:col-span-4 min-w-0">
+                    <label
+                      htmlFor="wizard-category-select"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                    >
                       Category
                     </label>
                     <select
+                      id="wizard-category-select"
+                      aria-label="Category"
                       value={moduleSlug}
-                      onChange={(e) => setModuleSlug(e.target.value)}
+                      onChange={(e) => {
+                        manualCategoryPickedRef.current = true;
+                        setModuleSlug(e.target.value);
+                      }}
                       className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                     >
-                      {MODULE_OPTIONS.map((m) => (
-                        <option key={m.slug} value={m.slug}>
-                          {m.label}
-                        </option>
+                      {CATEGORY_GROUPS.map((groupName) => (
+                        <optgroup key={groupName} label={groupName}>
+                          {CATEGORIES.filter((c) => c.group === groupName).map((cat) => (
+                            <option key={cat.slug} value={cat.slug}>
+                              {cat.label}
+                            </option>
+                          ))}
+                        </optgroup>
                       ))}
                     </select>
                   </div>
-                  <div>
-                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
+
+                  <div className="md:col-span-4 min-w-0">
+                    <label
+                      htmlFor="wizard-source-type-select"
+                      className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5"
+                    >
                       How should we read it?
                     </label>
                     <select
+                      id="wizard-source-type-select"
+                      aria-label="How should we read it?"
                       value={sourceType}
-                      onChange={(e) => setSourceType(e.target.value as SourceType)}
+                      onChange={(e) => {
+                        manualTypePickedRef.current = true;
+                        setSourceType(e.target.value as SourceType);
+                      }}
                       className="w-full px-3 py-2 text-sm bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100 focus:outline-none focus:border-sky-500"
                     >
-                      <option value="auto">Automatic (Recommended)</option>
-                      <option value="html">Standard Web Page</option>
-                      <option value="rss">RSS News Feed</option>
-                      <option value="atom">Atom Feed</option>
-                      <option value="json">Structured Data (JSON)</option>
-                      <option value="api">Open Data API</option>
+                      <optgroup label="Smart & Web Pages">
+                        {SOURCE_TYPE_OPTIONS.filter((o) => o.group === 'Smart & Web Pages').map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Feeds & Structured Data">
+                        {SOURCE_TYPE_OPTIONS.filter((o) => o.group === 'Feeds & Structured Data').map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </optgroup>
                     </select>
                   </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 dark:text-slate-400 px-0.5">
+                  <span>{selectedCategoryMeta?.description}</span>
+                  <span className="text-sky-700 dark:text-sky-400 font-medium">{selectedSourceTypeMeta.hint}</span>
                 </div>
               </div>
 
@@ -546,6 +711,7 @@ export function SourceWizardModal({
                             type="button"
                             onClick={() => {
                               setUrl(f.url);
+                              manualTypePickedRef.current = true;
                               setSourceType(f.type === 'atom' ? 'atom' : 'rss');
                             }}
                             className="px-2.5 py-1 text-xs font-medium rounded-lg border border-sky-200 dark:border-sky-500/40 bg-white dark:bg-slate-900 text-sky-700 dark:text-sky-300 hover:bg-sky-50 dark:hover:bg-sky-500/10"
@@ -566,17 +732,36 @@ export function SourceWizardModal({
                   )}
 
                   <div>
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-                      <Eye className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
-                      <span>
-                        What we found ({inspection.inspection.previewRecords.length}{' '}
-                        {inspection.inspection.previewRecords.length === 1 ? 'item' : 'items'})
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
+                      <span className="inline-flex items-center gap-1.5">
+                        <Eye className="w-3.5 h-3.5 text-sky-600 dark:text-sky-400" />
+                        <span>
+                          What we found ({inspection.inspection.previewRecords.length}{' '}
+                          {inspection.inspection.previewRecords.length === 1 ? 'item' : 'items'}
+                          {inspection.inspection.mediaSummary &&
+                            (inspection.inspection.mediaSummary.images > 0 ||
+                              inspection.inspection.mediaSummary.videos > 0 ||
+                              inspection.inspection.mediaSummary.audio > 0) && (
+                              <span className="font-normal text-slate-500 dark:text-slate-400">
+                                {inspection.inspection.mediaSummary.images > 0
+                                  ? ` · ${inspection.inspection.mediaSummary.images} images`
+                                  : ''}
+                                {inspection.inspection.mediaSummary.videos > 0
+                                  ? ` · ${inspection.inspection.mediaSummary.videos} videos`
+                                  : ''}
+                                {inspection.inspection.mediaSummary.audio > 0
+                                  ? ` · ${inspection.inspection.mediaSummary.audio} audio`
+                                  : ''}
+                              </span>
+                            )}
+                          )
+                        </span>
                       </span>
                     </div>
 
                     {inspection.inspection.previewRecords.length === 0 ? (
                       <p className="text-xs text-slate-500 dark:text-slate-400">
-                        Nothing matched yet. Try switching to “Standard Web Page” or opening Advanced options below.
+                        Nothing matched yet. Try switching “How should we read it?” to “Product or Listing Grid” or opening Advanced options below.
                       </p>
                     ) : (
                       <div className="grid grid-cols-1 gap-2.5">
@@ -611,9 +796,13 @@ export function SourceWizardModal({
                                   </span>
                                 )}
                               </div>
-                              {rec.availability && (
+                              {(rec.availability || (rec.media_videos && rec.media_videos.length > 0)) && (
                                 <div className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
                                   {rec.availability}
+                                  {rec.availability && rec.media_videos && rec.media_videos.length > 0 ? ' · ' : ''}
+                                  {rec.media_videos && rec.media_videos.length > 0
+                                    ? `${rec.media_videos.length} video`
+                                    : ''}
                                 </div>
                               )}
                               {rec.summary && (
@@ -630,95 +819,220 @@ export function SourceWizardModal({
                 </motion.div>
               )}
 
-              {/* Step 3: Schedule & Friendly Alerts */}
-              {!editingSource && (
-                <div className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4">
+              {/* Step 3: Schedule & Context-Aware Friendly Alerts */}
+              <div className="space-y-3 border-t border-slate-200 dark:border-slate-800 pt-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
                     When to check & notify you
                   </h3>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Check how often?
-                      </label>
-                      <select
-                        value={intervalMinutes}
-                        onChange={(e) => setIntervalMinutes(Number(e.target.value))}
-                        className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
-                      >
-                        {INTERVAL_OPTIONS.map((opt) => (
-                          <option key={opt.value} value={opt.value}>
-                            {opt.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+                  <span className="text-xs text-slate-500 dark:text-slate-400">
+                    {alertMode === 'price' && 'Product & price alert rules'}
+                    {alertMode === 'salary' && 'Job & salary alert rules'}
+                    {alertMode === 'content' && 'Page & content update rules'}
+                  </span>
+                </div>
 
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Alert if price drops below ($)
-                      </label>
-                      <input
-                        type="number"
-                        step="0.01"
-                        value={priceBelow}
-                        onChange={(e) => setPriceBelow(e.target.value)}
-                        placeholder="Optional e.g. 50"
-                        className="w-full px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Or drops by at least (%)
-                      </label>
-                      <input
-                        type="number"
-                        step="1"
-                        value={minDropPct}
-                        onChange={(e) => setMinDropPct(e.target.value)}
-                        placeholder="Optional e.g. 15"
-                        className="w-full px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
-                      />
-                    </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label
+                      htmlFor="wizard-interval-select"
+                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      Check how often?
+                    </label>
+                    <select
+                      id="wizard-interval-select"
+                      value={intervalMinutes}
+                      onChange={(e) => setIntervalMinutes(Number(e.target.value))}
+                      className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                    >
+                      {INTERVAL_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1">
-                        Only notify if page mentions words (optional)
-                      </label>
+                  {alertMode === 'price' && (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="wizard-price-below"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Alert if price drops below ($)
+                        </label>
+                        <input
+                          id="wizard-price-below"
+                          type="number"
+                          step="0.01"
+                          min="0"
+                          value={priceBelow}
+                          onChange={(e) => setPriceBelow(e.target.value)}
+                          placeholder="Optional e.g. 50"
+                          className="w-full px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="wizard-pct-threshold"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Or drops by at least (%)
+                        </label>
+                        <input
+                          id="wizard-pct-threshold"
+                          type="number"
+                          step="1"
+                          min="0"
+                          max="100"
+                          value={minDropPct}
+                          onChange={(e) => setMinDropPct(e.target.value)}
+                          placeholder="Optional e.g. 15"
+                          className="w-full px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {alertMode === 'salary' && (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="wizard-min-salary"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Alert if salary is at least ($/yr)
+                        </label>
+                        <input
+                          id="wizard-min-salary"
+                          type="number"
+                          step="1000"
+                          min="0"
+                          value={minSalary}
+                          onChange={(e) => setMinSalary(e.target.value)}
+                          placeholder="Optional e.g. 85000"
+                          className="w-full px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="wizard-pct-threshold"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Or salary rises by at least (%)
+                        </label>
+                        <input
+                          id="wizard-pct-threshold"
+                          type="number"
+                          step="1"
+                          min="0"
+                          max="100"
+                          value={minDropPct}
+                          onChange={(e) => setMinDropPct(e.target.value)}
+                          placeholder="Optional e.g. 10"
+                          className="w-full px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    </>
+                  )}
+
+                  {alertMode === 'content' && (
+                    <>
+                      <div>
+                        <label
+                          htmlFor="wizard-min-change-words"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Ignore tiny edits under (words)
+                        </label>
+                        <input
+                          id="wizard-min-change-words"
+                          type="number"
+                          step="1"
+                          min="0"
+                          value={minChangeWords}
+                          onChange={(e) => setMinChangeWords(e.target.value)}
+                          placeholder="Optional e.g. 15"
+                          className="w-full px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+
+                      <div>
+                        <label
+                          htmlFor="wizard-pct-threshold"
+                          className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                        >
+                          Or page changes by at least (%)
+                        </label>
+                        <input
+                          id="wizard-pct-threshold"
+                          type="number"
+                          step="1"
+                          min="0"
+                          max="100"
+                          value={minChangePct}
+                          onChange={(e) => setMinChangePct(e.target.value)}
+                          placeholder="Optional e.g. 10"
+                          className="w-full px-3 py-2 text-xs font-mono-tabular bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                        />
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label
+                      htmlFor="wizard-keyword-match"
+                      className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1"
+                    >
+                      Only notify if page mentions words (optional)
+                    </label>
+                    <input
+                      id="wizard-keyword-match"
+                      type="text"
+                      value={keywordMatch}
+                      onChange={(e) => setKeywordMatch(e.target.value)}
+                      placeholder={
+                        alertMode === 'salary'
+                          ? 'e.g. remote, senior, python, full-time'
+                          : alertMode === 'price'
+                            ? 'e.g. titanium, unlocked, in stock, free shipping'
+                            : 'e.g. deadline, breaking, v2.0, grant'
+                      }
+                      className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-end gap-5 pb-2">
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
                       <input
-                        type="text"
-                        value={keywordMatch}
-                        onChange={(e) => setKeywordMatch(e.target.value)}
-                        placeholder="e.g. remote, sale, restock"
-                        className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
+                        type="checkbox"
+                        checked={alertOnNew}
+                        onChange={(e) => setAlertOnNew(e.target.checked)}
+                        className="rounded border-slate-300 dark:border-slate-600"
                       />
-                    </div>
-                    <div className="flex items-end gap-5 pb-2">
-                      <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={alertOnNew}
-                          onChange={(e) => setAlertOnNew(e.target.checked)}
-                          className="rounded border-slate-300 dark:border-slate-600"
-                        />
-                        <span>Tell me about new items</span>
-                      </label>
-                      <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={alertOnChange}
-                          onChange={(e) => setAlertOnChange(e.target.checked)}
-                          className="rounded border-slate-300 dark:border-slate-600"
-                        />
-                        <span>Tell me when something changes</span>
-                      </label>
-                    </div>
+                      <span>
+                        {alertMode === 'salary'
+                          ? 'Tell me about new job openings'
+                          : 'Tell me about new items'}
+                      </span>
+                    </label>
+                    <label className="inline-flex items-center gap-2 text-xs text-slate-700 dark:text-slate-300 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={alertOnChange}
+                        onChange={(e) => setAlertOnChange(e.target.checked)}
+                        className="rounded border-slate-300 dark:border-slate-600"
+                      />
+                      <span>Tell me when something changes</span>
+                    </label>
                   </div>
                 </div>
-              )}
+              </div>
 
               {/* Optional Collapsed Advanced Section */}
               <div className="border-t border-slate-200 dark:border-slate-800 pt-3">

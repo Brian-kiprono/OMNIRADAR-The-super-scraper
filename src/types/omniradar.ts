@@ -3,12 +3,21 @@ export type NavSection =
   | 'sources'
   | 'tasks'
   | 'price_tracker'
+  | 'deals_coupons'
+  | 'stock_availability'
+  | 'real_estate'
+  | 'crypto_stocks'
+  | 'travel_flights'
   | 'job_monitor'
+  | 'freelance_gigs'
   | 'news_aggregator'
   | 'website_changes'
   | 'competitor_monitor'
+  | 'software_releases'
   | 'research_monitor'
   | 'social_monitor'
+  | 'events_tickets'
+  | 'gov_legal'
   | 'custom_monitor'
   | 'data_explorer'
   | 'datasets'
@@ -17,7 +26,17 @@ export type NavSection =
   | 'integrations'
   | 'settings';
 
-export type SourceType = 'auto' | 'html' | 'rss' | 'atom' | 'json' | 'api' | 'browser';
+export type SourceType =
+  | 'auto'
+  | 'html'
+  | 'html_list'
+  | 'html_table'
+  | 'browser'
+  | 'rss'
+  | 'atom'
+  | 'sitemap'
+  | 'json'
+  | 'api';
 
 export interface FieldRule {
   field: string;
@@ -32,6 +51,14 @@ export interface ExtractionConfig {
   fields?: FieldRule[];
   ignored_selectors?: string[];
   keyword_filter?: string;
+}
+
+export interface MediaVideo {
+  url: string;
+  kind: 'video' | 'embed';
+  poster?: string;
+  mime?: string;
+  title?: string;
 }
 
 export interface SourceRecord {
@@ -53,6 +80,8 @@ export interface SourceRecord {
   updated_at: string;
   item_count?: number;
   active_task_count?: number;
+  preview_image?: string | null;
+  favicon_url?: string | null;
 }
 
 export interface MonitoringTask {
@@ -70,7 +99,10 @@ export interface MonitoringTask {
     alert_on_new?: boolean;
     alert_on_change?: boolean;
     price_below?: number | null;
+    min_salary?: number | null;
     min_drop_pct?: number | null;
+    min_change_words?: number | null;
+    min_change_pct?: number | null;
     keyword_match?: string;
   };
   notification_channels: string[];
@@ -117,7 +149,7 @@ export interface CollectedItem {
   first_seen_at: string;
   last_seen_at: string;
   observation_count: number;
-  normalized_data: Record<string, string>;
+  normalized_data: Record<string, any>;
   previous_price?: number | null;
   pct_change?: number | null;
 }
@@ -136,6 +168,26 @@ export interface ChangeEvent {
   current_value: string | null;
   diff_details: Record<string, any>;
   detected_at: string;
+}
+
+export interface SourceSpotlightResponse {
+  source: SourceRecord;
+  tasks: MonitoringTask[];
+  recentRuns: CollectionRun[];
+  items: CollectedItem[];
+  recentChanges: ChangeEvent[];
+  media: {
+    images: Array<{ url: string; itemTitle: string; itemUrl: string }>;
+    videos: Array<{
+      url: string;
+      kind: 'video' | 'embed';
+      poster?: string;
+      title?: string;
+      itemTitle: string;
+      itemUrl: string;
+    }>;
+    audio: Array<{ url: string; itemTitle: string; itemUrl: string }>;
+  };
 }
 
 export interface NotificationItem {
@@ -174,6 +226,9 @@ export interface StarterTemplate {
   url: string;
   source_type: SourceType;
   module_slug: string;
+  category_group?: string;
+  scrapes_what?: string;
+  tags?: string[];
   extraction_config: ExtractionConfig;
 }
 
@@ -193,6 +248,7 @@ export interface SourceInspectionResponse {
     headings: string[];
     linksCount: number;
     tablesCount: number;
+    mediaSummary?: { images: number; videos: number; audio: number };
     previewRecords: Array<{
       title: string;
       summary: string;
@@ -203,6 +259,10 @@ export interface SourceInspectionResponse {
       author: string | null;
       location: string | null;
       image_url?: string | null;
+      media_images?: string[];
+      media_videos?: MediaVideo[];
+      media_audio?: string[];
+      full_content?: string;
       fields: Record<string, string>;
     }>;
     warnings: string[];

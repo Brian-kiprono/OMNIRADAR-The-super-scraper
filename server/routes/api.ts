@@ -20,13 +20,567 @@ import {
 } from '../engine/ai.ts';
 
 export const STARTER_TEMPLATES = [
+  // ========================== JOB WEBSITES & CAREER BOARDS (18) ==========================
+  {
+    id: 'remoteok_jobs',
+    name: 'Remote OK — Global Remote Jobs',
+    description: 'Worldwide remote engineering, product, marketing, and support jobs with salary ranges.',
+    url: 'https://remoteok.com/api',
+    source_type: 'json',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Remote job titles, companies, salaries & apply links',
+    tags: ['jobs', 'remote', 'worldwide', 'salary', 'tech', 'marketing'],
+    extraction_config: {},
+  },
+  {
+    id: 'remotive_jobs',
+    name: 'Remotive — Remote Career Board',
+    description: 'Curated remote positions across software, design, customer service, finance & writing.',
+    url: 'https://remotive.com/api/remote-jobs',
+    source_type: 'json',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Job roles, company logos, locations & salary details',
+    tags: ['jobs', 'remote', 'design', 'support', 'finance', 'software'],
+    extraction_config: {},
+  },
+  {
+    id: 'weworkremotely_all',
+    name: 'We Work Remotely — All Jobs',
+    description: 'One of the largest remote work communities featuring full-time roles from top companies.',
+    url: 'https://weworkremotely.com/remote-jobs.rss',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Latest remote openings across all departments',
+    tags: ['jobs', 'remote', 'full-time', 'rss', 'worldwide'],
+    extraction_config: {},
+  },
+  {
+    id: 'weworkremotely_dev',
+    name: 'We Work Remotely — Software & Programming',
+    description: 'Dedicated feed for remote backend, frontend, mobile, DevOps, and AI engineering roles.',
+    url: 'https://weworkremotely.com/categories/remote-programming-jobs.rss',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Programming roles, tech stacks & apply URLs',
+    tags: ['jobs', 'programming', 'developer', 'software', 'remote'],
+    extraction_config: {},
+  },
+  {
+    id: 'weworkremotely_design',
+    name: 'We Work Remotely — Design & UI/UX',
+    description: 'Remote product designer, UI/UX, brand design, and illustrator job listings.',
+    url: 'https://weworkremotely.com/categories/remote-design-jobs.rss',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'UI/UX design roles & creative studios hiring',
+    tags: ['jobs', 'design', 'ui', 'ux', 'creative', 'remote'],
+    extraction_config: {},
+  },
+  {
+    id: 'weworkremotely_product',
+    name: 'We Work Remotely — Product Management',
+    description: 'Remote product manager, project lead, and operations roles worldwide.',
+    url: 'https://weworkremotely.com/categories/remote-product-jobs.rss',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Product manager & project lead openings',
+    tags: ['jobs', 'product', 'management', 'remote'],
+    extraction_config: {},
+  },
+  {
+    id: 'weworkremotely_support',
+    name: 'We Work Remotely — Customer Support',
+    description: 'Work-from-home customer success, technical support, and community manager jobs.',
+    url: 'https://weworkremotely.com/categories/remote-customer-support-jobs.rss',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Customer support & success remote openings',
+    tags: ['jobs', 'support', 'customer service', 'remote', 'entry level'],
+    extraction_config: {},
+  },
+  {
+    id: 'himalayas_jobs',
+    name: 'Himalayas — Worldwide Remote Jobs',
+    description: 'Clean remote job board with salary bands, timezone filters, and company profiles.',
+    url: 'https://himalayas.app/jobs/api?limit=20',
+    source_type: 'json',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Job roles, salary bands, logos & location rules',
+    tags: ['jobs', 'remote', 'salary', 'worldwide', 'company'],
+    extraction_config: {},
+  },
+  {
+    id: 'arbeitnow_jobs',
+    name: 'Arbeitnow — Europe & Visa-Sponsored Jobs',
+    description: 'Tech and business jobs across Europe & remote teams, highlighting visa sponsorship.',
+    url: 'https://www.arbeitnow.com/api/job-board-api',
+    source_type: 'json',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'European & remote jobs with location tags',
+    tags: ['jobs', 'europe', 'visa', 'tech', 'remote'],
+    extraction_config: {},
+  },
+  {
+    id: 'jobicy_remote',
+    name: 'Jobicy — International Remote Jobs',
+    description: 'Daily remote vacancies across engineering, writing, data, HR, and marketing.',
+    url: 'https://jobicy.com/?feed=job_feed',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Global remote openings & full role summaries',
+    tags: ['jobs', 'remote', 'marketing', 'hr', 'writing', 'international'],
+    extraction_config: {},
+  },
+  {
+    id: 'realworkfromanywhere_jobs',
+    name: 'Real Work From Anywhere',
+    description: 'Hand-picked jobs that truly let you work from any country on Earth.',
+    url: 'https://www.realworkfromanywhere.com/rss.xml',
+    source_type: 'rss',
+    module_slug: 'freelance_gigs',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Worldwide location-free job openings',
+    tags: ['jobs', 'remote', 'anywhere', 'worldwide', 'async'],
+    extraction_config: {},
+  },
+  {
+    id: 'nodesk_jobs',
+    name: 'NoDesk — Location-Independent Jobs',
+    description: 'Curated remote-first roles for digital nomads, writers, engineers, and designers.',
+    url: 'https://nodesk.co/remote-jobs/index.xml',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Remote-first job listings & company links',
+    tags: ['jobs', 'remote', 'nomad', 'tech', 'writing'],
+    extraction_config: {},
+  },
+  {
+    id: 'authentic_jobs',
+    name: 'Authentic Jobs — Creative & Web Roles',
+    description: 'Long-running job board for web designers, front-end builders, and creative agencies.',
+    url: 'https://authenticjobs.com/?feed=job_feed',
+    source_type: 'rss',
+    module_slug: 'freelance_gigs',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Design, creative & freelance web opportunities',
+    tags: ['jobs', 'creative', 'design', 'web', 'freelance'],
+    extraction_config: {},
+  },
+  {
+    id: 'python_jobs_rss',
+    name: 'Python.org Official Job Board',
+    description: 'Official Python Software Foundation job listings for Python, Django & FastAPI roles.',
+    url: 'https://www.python.org/jobs/feed/rss/',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Python developer openings & locations',
+    tags: ['jobs', 'python', 'django', 'fastapi', 'backend'],
+    extraction_config: {},
+  },
+  {
+    id: 'react_jobs',
+    name: 'ReactJobs — Frontend & TypeScript Roles',
+    description: 'Dedicated feed for React, Next.js, and TypeScript frontend engineering positions.',
+    url: 'https://reactjobs.us/rss',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'React & TypeScript engineering roles',
+    tags: ['jobs', 'react', 'typescript', 'frontend', 'javascript'],
+    extraction_config: {},
+  },
+  {
+    id: 'vue_jobs',
+    name: 'VueJobs — Vue.js Developer Board',
+    description: 'Official Vue.js and Nuxt frontend developer jobs around the globe.',
+    url: 'https://vuejobs.com/feed',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Vue.js & Nuxt career postings',
+    tags: ['jobs', 'vue', 'nuxt', 'frontend', 'javascript'],
+    extraction_config: {},
+  },
+  {
+    id: 'dribbble_jobs',
+    name: 'Dribbble — Design & Creative Careers',
+    description: 'Product design, brand visual design, and motion graphics roles on Dribbble.',
+    url: 'https://www.dribbble.com/jobs.rss',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Design teams hiring & job descriptions',
+    tags: ['jobs', 'design', 'ui', 'brand', 'creative'],
+    extraction_config: {},
+  },
+  {
+    id: 'hn_who_is_hiring',
+    name: 'Hacker News — Startup Jobs Feed',
+    description: 'Live feed of startup engineering, founder, and early-hire job posts from YC & HN.',
+    url: 'https://hnrss.org/jobs',
+    source_type: 'rss',
+    module_slug: 'job_monitor',
+    category_group: 'Jobs & Career',
+    scrapes_what: 'Startup job postings & founding roles',
+    tags: ['jobs', 'startups', 'yc', 'engineering', 'hiring'],
+    extraction_config: {},
+  },
+
+  // ==================== SCHOLARSHIPS, GRANTS & OPPORTUNITIES (2) ====================
+  {
+    id: 'scholars4dev',
+    name: 'Scholars4Dev — International Scholarships',
+    description: 'Updated list of fully funded scholarships, university fellowships, and study abroad grants.',
+    url: 'https://www.scholars4dev.com/feed/',
+    source_type: 'rss',
+    module_slug: 'gov_legal',
+    category_group: 'Scholarships & Grants',
+    scrapes_what: 'Scholarship deadlines, eligibility & study countries',
+    tags: ['scholarships', 'university', 'grants', 'students', 'fellowships'],
+    extraction_config: {},
+  },
+  {
+    id: 'opportunities_for_youth',
+    name: 'Opportunities For Youth — Grants & Internships',
+    description: 'Global internships, leadership fellowships, youth grants, and paid competitions.',
+    url: 'https://opportunitiesforyouth.org/feed/',
+    source_type: 'rss',
+    module_slug: 'gov_legal',
+    category_group: 'Scholarships & Grants',
+    scrapes_what: 'Internships, fellowships, grants & awards',
+    tags: ['internships', 'grants', 'fellowships', 'youth', 'competitions'],
+    extraction_config: {},
+  },
+
+  // ========================== TECH, AI & DEVELOPER NEWS (12) ==========================
+  {
+    id: 'hn_frontpage_rss',
+    name: 'Hacker News Frontpage',
+    description: 'Top community technology discussions, startup launches, and deep technical reads.',
+    url: 'https://hnrss.org/frontpage',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Top trending tech links & discussions',
+    tags: ['tech', 'startups', 'programming', 'ai', 'news'],
+    extraction_config: {},
+  },
+  {
+    id: 'techcrunch_news',
+    name: 'TechCrunch — Startups & AI',
+    description: 'Breaking stories on venture funding, AI breakthroughs, startups, and Big Tech.',
+    url: 'https://techcrunch.com/feed/',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Tech articles, photos & startup funding news',
+    tags: ['tech', 'startups', 'ai', 'funding', 'business'],
+    extraction_config: {},
+  },
+  {
+    id: 'theverge_news',
+    name: 'The Verge — Gadgets, AI & Culture',
+    description: 'Product reviews, science stories, AI news, and consumer tech guides with rich media.',
+    url: 'https://www.theverge.com/rss/index.xml',
+    source_type: 'atom',
+    module_slug: 'news_aggregator',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Full articles, reviews, photos & videos',
+    tags: ['tech', 'reviews', 'gadgets', 'ai', 'news'],
+    extraction_config: {},
+  },
+  {
+    id: 'arstechnica_news',
+    name: 'Ars Technica — Deep Tech & Science',
+    description: 'In-depth journalism covering computing, security, space, cars, and policy.',
+    url: 'https://feeds.arstechnica.com/arstechnica/index',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'Tech & AI',
+    scrapes_what: 'In-depth articles, benchmarks & science news',
+    tags: ['tech', 'security', 'science', 'hardware', 'news'],
+    extraction_config: {},
+  },
+  {
+    id: 'wired_news',
+    name: 'WIRED — Innovation & Future',
+    description: 'Stories on artificial intelligence, cybersecurity, design, and the future of work.',
+    url: 'https://www.wired.com/feed/rss',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Long-form journalism, images & tech trends',
+    tags: ['tech', 'ai', 'security', 'future', 'science'],
+    extraction_config: {},
+  },
+  {
+    id: 'huggingface_blog',
+    name: 'Hugging Face Blog — Open AI Models',
+    description: 'Tutorials, new open-weight LLMs, diffusion models, and machine learning tools.',
+    url: 'https://huggingface.co/blog/feed.xml',
+    source_type: 'rss',
+    module_slug: 'research_monitor',
+    category_group: 'Tech & AI',
+    scrapes_what: 'AI model guides, weights & code tutorials',
+    tags: ['ai', 'llm', 'open source', 'machine learning', 'models'],
+    extraction_config: {},
+  },
+  {
+    id: 'openai_blog',
+    name: 'OpenAI News & Research',
+    description: 'Official announcements, model releases, and AI safety updates from OpenAI.',
+    url: 'https://openai.com/blog/rss.xml',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'Tech & AI',
+    scrapes_what: 'AI announcements & release summaries',
+    tags: ['ai', 'openai', 'chatgpt', 'research', 'models'],
+    extraction_config: {},
+  },
+  {
+    id: 'google_blog',
+    name: 'Google Official Blog (The Keyword)',
+    description: 'Official announcements across AI, Android, Search, Chrome, Workspace & Pixel.',
+    url: 'https://blog.google/rss/',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Google product updates, AI news & images',
+    tags: ['google', 'ai', 'gemini', 'android', 'product'],
+    extraction_config: {},
+  },
+  {
+    id: 'producthunt_feed',
+    name: 'Product Hunt — Daily App Launches',
+    description: 'Discover brand-new AI tools, websites, and indie apps launched every single day.',
+    url: 'https://www.producthunt.com/feed',
+    source_type: 'atom',
+    module_slug: 'competitor_monitor',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Newly launched apps, startups & descriptions',
+    tags: ['apps', 'startups', 'launches', 'tools', 'ai'],
+    extraction_config: {},
+  },
+  {
+    id: 'devto_feed',
+    name: 'DEV Community — Coding Tutorials',
+    description: 'Practical programming articles, career advice, and project walkthroughs.',
+    url: 'https://dev.to/feed',
+    source_type: 'rss',
+    module_slug: 'social_monitor',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Developer articles, tutorials & images',
+    tags: ['coding', 'tutorials', 'web', 'career', 'community'],
+    extraction_config: {},
+  },
+  {
+    id: 'mdn_blog',
+    name: 'MDN Web Docs Blog',
+    description: 'Official updates on HTML, CSS, JavaScript, and modern browser web standards.',
+    url: 'https://developer.mozilla.org/en-US/blog/rss.xml',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Web platform tutorials & browser updates',
+    tags: ['web', 'css', 'javascript', 'html', 'docs'],
+    extraction_config: {},
+  },
+  {
+    id: 'stackoverflow_ts',
+    name: 'Stack Overflow — TypeScript Questions',
+    description: 'Live stream of newest developer TypeScript questions & solutions.',
+    url: 'https://stackoverflow.com/feeds/tag?tagnames=typescript&sort=newest',
+    source_type: 'atom',
+    module_slug: 'social_monitor',
+    category_group: 'Tech & AI',
+    scrapes_what: 'Live Q&A threads, code snippets & tags',
+    tags: ['typescript', 'coding', 'qa', 'stackoverflow'],
+    extraction_config: {},
+  },
+
+  // ========================== WORLD NEWS & JOURNALISM (4) ==========================
+  {
+    id: 'bbc_world_news',
+    name: 'BBC News — World Headlines',
+    description: 'Trusted 24/7 international news coverage across Africa, Europe, Asia & the Americas.',
+    url: 'https://feeds.bbci.co.uk/news/world/rss.xml',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'News & World',
+    scrapes_what: 'World headlines, summaries & photos',
+    tags: ['news', 'world', 'bbc', 'breaking', 'global'],
+    extraction_config: {},
+  },
+  {
+    id: 'bbc_tech_news',
+    name: 'BBC News — Technology',
+    description: 'Clear, accessible technology and digital society reporting from BBC News.',
+    url: 'https://feeds.bbci.co.uk/news/technology/rss.xml',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'News & World',
+    scrapes_what: 'Easy-to-read tech stories & thumbnails',
+    tags: ['news', 'technology', 'bbc', 'society'],
+    extraction_config: {},
+  },
+  {
+    id: 'nytimes_home',
+    name: 'The New York Times — Top Stories',
+    description: 'Front-page national, world, business, and health reporting from NYT.',
+    url: 'https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'News & World',
+    scrapes_what: 'Top front-page stories, authors & photos',
+    tags: ['news', 'world', 'nytimes', 'business', 'politics'],
+    extraction_config: {},
+  },
+  {
+    id: 'guardian_world',
+    name: 'The Guardian — World News',
+    description: 'Open-access global journalism covering climate, economics, and world events.',
+    url: 'https://www.theguardian.com/world/rss',
+    source_type: 'rss',
+    module_slug: 'news_aggregator',
+    category_group: 'News & World',
+    scrapes_what: 'Full international news articles & images',
+    tags: ['news', 'world', 'climate', 'guardian', 'global'],
+    extraction_config: {},
+  },
+
+  // ========================== RESEARCH, SCIENCE & KNOWLEDGE (5) ==========================
+  {
+    id: 'nasa_breaking',
+    name: 'NASA Breaking Space News',
+    description: 'Official NASA mission launches, James Webb images, and space discoveries.',
+    url: 'https://www.nasa.gov/rss/dyn/breaking_news.rss',
+    source_type: 'rss',
+    module_slug: 'research_monitor',
+    category_group: 'Research & Science',
+    scrapes_what: 'Space mission stories & high-res NASA images',
+    tags: ['space', 'nasa', 'science', 'astronomy', 'images'],
+    extraction_config: {},
+  },
+  {
+    id: 'sciencedaily_all',
+    name: 'ScienceDaily — Top Science News',
+    description: 'Daily summaries of university breakthroughs in medicine, AI, physics & climate.',
+    url: 'https://www.sciencedaily.com/rss/all.xml',
+    source_type: 'rss',
+    module_slug: 'research_monitor',
+    category_group: 'Research & Science',
+    scrapes_what: 'Readable science summaries from universities',
+    tags: ['science', 'medicine', 'health', 'research', 'physics'],
+    extraction_config: {},
+  },
+  {
+    id: 'nature_journal',
+    name: 'Nature — Scientific Journal',
+    description: 'Leading peer-reviewed discoveries across biology, chemistry, climate & physics.',
+    url: 'https://www.nature.com/nature.rss',
+    source_type: 'rss',
+    module_slug: 'research_monitor',
+    category_group: 'Research & Science',
+    scrapes_what: 'New scientific papers & editorial summaries',
+    tags: ['science', 'journal', 'nature', 'biology', 'papers'],
+    extraction_config: {},
+  },
+  {
+    id: 'arxiv_ml_rss',
+    name: 'arXiv Machine Learning (cs.LG)',
+    description: 'Latest open-access machine learning and AI research preprints published daily.',
+    url: 'https://export.arxiv.org/rss/cs.LG',
+    source_type: 'rss',
+    module_slug: 'research_monitor',
+    category_group: 'Research & Science',
+    scrapes_what: 'Research paper titles, abstracts & authors',
+    tags: ['ai', 'machine learning', 'arxiv', 'papers', 'research'],
+    extraction_config: {},
+  },
+  {
+    id: 'wikipedia_featured',
+    name: 'Wikipedia Featured Articles',
+    description: 'Daily hand-picked encyclopedia deep dives vetted for accuracy and clarity.',
+    url: 'https://en.wikipedia.org/w/api.php?action=featuredfeed&feed=featured&feedformat=atom',
+    source_type: 'atom',
+    module_slug: 'research_monitor',
+    category_group: 'Research & Science',
+    scrapes_what: 'Curated history, science & culture articles',
+    tags: ['education', 'wikipedia', 'history', 'learning', 'knowledge'],
+    extraction_config: {},
+  },
+
+  // ========================== SHOPPING, DEALS & MARKETS (6) ==========================
+  {
+    id: 'coingecko_markets',
+    name: 'CoinGecko — Top 20 Crypto Prices',
+    description: 'Live Bitcoin, Ethereum, Solana & top 20 cryptocurrency prices and 24h changes.',
+    url: 'https://api.coingecko.com/api/v3/coins/markets?vs_currency=usd&order=market_cap_desc&per_page=20&page=1',
+    source_type: 'json',
+    module_slug: 'crypto_stocks',
+    category_group: 'Finance & Markets',
+    scrapes_what: 'Live coin prices ($), icons & 24h % changes',
+    tags: ['crypto', 'bitcoin', 'ethereum', 'prices', 'markets', 'finance'],
+    extraction_config: {},
+  },
+  {
+    id: 'cointelegraph_news',
+    name: 'Cointelegraph — Crypto & Fintech',
+    description: 'Market updates, blockchain news, and digital finance trends.',
+    url: 'https://cointelegraph.com/rss',
+    source_type: 'rss',
+    module_slug: 'crypto_stocks',
+    category_group: 'Finance & Markets',
+    scrapes_what: 'Crypto market reports, photos & headlines',
+    tags: ['crypto', 'finance', 'bitcoin', 'markets', 'news'],
+    extraction_config: {},
+  },
+  {
+    id: '9to5toys_deals',
+    name: '9to5Toys — Tech & Gadget Deals',
+    description: 'Daily price drops on laptops, headphones, Apple gear, monitors & gaming.',
+    url: 'https://9to5toys.com/feed/',
+    source_type: 'rss',
+    module_slug: 'deals_coupons',
+    category_group: 'Shopping & Deals',
+    scrapes_what: 'Gadget discounts, sale prices & product photos',
+    tags: ['deals', 'shopping', 'discounts', 'apple', 'tech', 'gadgets'],
+    extraction_config: {},
+  },
+  {
+    id: 'dealnews_drops',
+    name: 'DealNews — Daily Store Price Drops',
+    description: 'Verified store bargains across electronics, home essentials, clothing & travel.',
+    url: 'https://dealnews.com/rss/',
+    source_type: 'rss',
+    module_slug: 'deals_coupons',
+    category_group: 'Shopping & Deals',
+    scrapes_what: 'Store deals, prices & coupon alerts',
+    tags: ['deals', 'coupons', 'shopping', 'discounts', 'savings'],
+    extraction_config: {},
+  },
   {
     id: 'books_price_demo',
-    name: 'Books to Scrape — Sample Product',
-    description: 'Official public scraping sandbox product page for testing price and stock monitoring.',
+    name: 'Books to Scrape — Single Product Watch',
+    description: 'Sample online store item for testing instant price-drop & stock tracking.',
     url: 'https://books.toscrape.com/catalogue/a-light-in-the-attic_1000/index.html',
     source_type: 'html',
     module_slug: 'price_tracker',
+    category_group: 'Shopping & Deals',
+    scrapes_what: 'Product title, price ($), stock count & cover',
+    tags: ['shopping', 'price', 'books', 'demo', 'stock'],
     extraction_config: {
       fields: [
         { field: 'title', selector: '.product_main h1', attribute: 'text' },
@@ -37,39 +591,77 @@ export const STARTER_TEMPLATES = [
     },
   },
   {
-    id: 'python_jobs_rss',
-    name: 'Python.org Official Job Board',
-    description: 'Permitted official Python Software Foundation public RSS job feed.',
-    url: 'https://www.python.org/jobs/feed/rss/',
-    source_type: 'rss',
-    module_slug: 'job_monitor',
+    id: 'books_catalog_grid',
+    name: 'Books to Scrape — Full Store Grid',
+    description: 'Multi-item bookstore catalog showing 20 products, prices & cover photos at once.',
+    url: 'https://books.toscrape.com/',
+    source_type: 'html_list',
+    module_slug: 'price_tracker',
+    category_group: 'Shopping & Deals',
+    scrapes_what: '20 book titles, prices, stock badges & covers',
+    tags: ['shopping', 'catalog', 'grid', 'books', 'prices'],
+    extraction_config: {},
+  },
+
+  // ========================== SOFTWARE RELEASES & UPDATES (5) ==========================
+  {
+    id: 'ollama_releases_atom',
+    name: 'Ollama Local AI Releases',
+    description: 'Track new versions of Ollama to run local AI models offline on your computer.',
+    url: 'https://github.com/ollama/ollama/releases.atom',
+    source_type: 'atom',
+    module_slug: 'software_releases',
+    category_group: 'Software Updates',
+    scrapes_what: 'Version numbers, AI model support & changelogs',
+    tags: ['ai', 'ollama', 'local', 'releases', 'github'],
     extraction_config: {},
   },
   {
-    id: 'hn_frontpage_rss',
-    name: 'Hacker News Public RSS',
-    description: 'Public community technology and software engineering RSS feed.',
-    url: 'https://hnrss.org/frontpage',
-    source_type: 'rss',
-    module_slug: 'news_aggregator',
+    id: 'nodejs_releases_atom',
+    name: 'Node.js Official Releases',
+    description: 'Security patches, LTS milestones, and performance releases for Node.js.',
+    url: 'https://github.com/nodejs/node/releases.atom',
+    source_type: 'atom',
+    module_slug: 'software_releases',
+    category_group: 'Software Updates',
+    scrapes_what: 'Node.js versions & release changelogs',
+    tags: ['nodejs', 'javascript', 'releases', 'security', 'github'],
     extraction_config: {},
   },
   {
-    id: 'arxiv_ai_atom',
-    name: 'arXiv cs.AI Research Atom Feed',
-    description: 'Official open-access arXiv Artificial Intelligence Atom feed.',
-    url: 'https://export.arxiv.org/rss/cs.AI',
-    source_type: 'rss',
-    module_slug: 'research_monitor',
+    id: 'react_releases_atom',
+    name: 'React Official Releases',
+    description: 'Official React framework release notes, fixes, and new UI features.',
+    url: 'https://github.com/facebook/react/releases.atom',
+    source_type: 'atom',
+    module_slug: 'software_releases',
+    category_group: 'Software Updates',
+    scrapes_what: 'React versions & release highlights',
+    tags: ['react', 'frontend', 'releases', 'github'],
+    extraction_config: {},
+  },
+  {
+    id: 'python_releases_atom',
+    name: 'Python Language Releases',
+    description: 'Official CPython releases, new Python syntax updates, and bugfix changelogs.',
+    url: 'https://github.com/python/cpython/releases.atom',
+    source_type: 'atom',
+    module_slug: 'software_releases',
+    category_group: 'Software Updates',
+    scrapes_what: 'Python releases & release notes',
+    tags: ['python', 'releases', 'github', 'changelog'],
     extraction_config: {},
   },
   {
     id: 'fastapi_releases_atom',
-    name: 'FastAPI GitHub Releases Atom',
-    description: 'Public release notes Atom feed for tracking framework updates.',
+    name: 'FastAPI Framework Releases',
+    description: 'Official FastAPI Python API framework releases and performance improvements.',
     url: 'https://github.com/fastapi/fastapi/releases.atom',
     source_type: 'atom',
-    module_slug: 'competitor_monitor',
+    module_slug: 'software_releases',
+    category_group: 'Software Updates',
+    scrapes_what: 'FastAPI versions & release notes',
+    tags: ['fastapi', 'python', 'api', 'releases', 'github'],
     extraction_config: {},
   },
 ];
@@ -211,32 +803,60 @@ export function createApiRouter() {
       )
       .all();
 
-    const recentJobs = db
+    const recentJobsRaw = db
       .prepare(
         `SELECT ci.*, s.name AS source_name
          FROM collected_items ci
          JOIN sources s ON s.id = ci.source_id
-         WHERE ci.module_slug = 'job_monitor'
+         WHERE ci.module_slug IN ('job_monitor', 'freelance_gigs')
          ORDER BY ci.first_seen_at DESC LIMIT 6`
       )
-      .all();
+      .all() as Array<Record<string, any>>;
 
-    const recentArticles = db
+    const recentArticlesRaw = db
       .prepare(
         `SELECT ci.*, s.name AS source_name
          FROM collected_items ci
          JOIN sources s ON s.id = ci.source_id
-         WHERE ci.module_slug IN ('news_aggregator', 'research_monitor', 'social_monitor')
+         WHERE ci.module_slug IN ('news_aggregator', 'research_monitor', 'social_monitor', 'software_releases', 'events_tickets', 'gov_legal')
          ORDER BY ci.first_seen_at DESC LIMIT 6`
       )
-      .all();
+      .all() as Array<Record<string, any>>;
 
-    const sourcesHealth = db
+    const sourcesHealthRaw = db
       .prepare(
-        `SELECT id, name, module_slug, status, health_status, last_collected_at, last_success_at, last_error
-         FROM sources ORDER BY updated_at DESC LIMIT 10`
+        `SELECT s.*,
+                (SELECT COUNT(*) FROM collected_items ci WHERE ci.source_id = s.id) AS item_count,
+                (SELECT COUNT(*) FROM monitoring_tasks mt WHERE mt.source_id = s.id AND mt.is_active = 1) AS active_task_count,
+                (SELECT ci.normalized_data FROM collected_items ci WHERE ci.source_id = s.id ORDER BY ci.last_seen_at DESC LIMIT 1) AS latest_item_data
+         FROM sources s ORDER BY s.updated_at DESC LIMIT 50`
       )
-      .all();
+      .all() as Array<Record<string, any>>;
+
+    const sourcesHealth = sourcesHealthRaw.map((src) => {
+      const latestData = parseJsonSafe<Record<string, any>>(src.latest_item_data, {});
+      const { latest_item_data: _ignored, ...rest } = src;
+      return {
+        ...rest,
+        extraction_config: parseJsonSafe(src.extraction_config, {}),
+        ignored_selectors: parseJsonSafe(src.ignored_selectors, []),
+        preview_image:
+          (typeof latestData.image_url === 'string' && latestData.image_url) ||
+          (Array.isArray(latestData.media_images) && latestData.media_images[0]) ||
+          null,
+        favicon_url: (typeof latestData.favicon_url === 'string' && latestData.favicon_url) || null,
+      };
+    });
+
+    const recentJobs = recentJobsRaw.map((j) => ({
+      ...j,
+      normalized_data: parseJsonSafe(j.normalized_data, {}),
+    }));
+
+    const recentArticles = recentArticlesRaw.map((a) => ({
+      ...a,
+      normalized_data: parseJsonSafe(a.normalized_data, {}),
+    }));
 
     const upcomingTasks = db
       .prepare(
@@ -387,7 +1007,18 @@ export function createApiRouter() {
         return;
       }
 
-      const validTypes = new Set(['auto', 'html', 'rss', 'atom', 'json', 'api', 'browser']);
+      const validTypes = new Set([
+        'auto',
+        'html',
+        'html_list',
+        'html_table',
+        'rss',
+        'atom',
+        'sitemap',
+        'json',
+        'api',
+        'browser',
+      ]);
       if (!validTypes.has(source_type)) {
         res.status(400).json({ error: `Unsupported format "${source_type}".` });
         return;
@@ -491,7 +1122,7 @@ export function createApiRouter() {
     const runs = db
       .prepare(`SELECT * FROM collection_runs WHERE source_id = ? ORDER BY started_at DESC LIMIT 20`)
       .all(id);
-    const tasks = db.prepare(`SELECT * FROM monitoring_tasks WHERE source_id = ?`).all(id);
+    const tasks = db.prepare(`SELECT * FROM monitoring_tasks WHERE source_id = ?`).all(id) as Array<Record<string, any>>;
     res.json({
       source: {
         ...source,
@@ -499,7 +1130,144 @@ export function createApiRouter() {
         ignored_selectors: parseJsonSafe(source.ignored_selectors, []),
       },
       runs,
-      tasks,
+      tasks: tasks.map((t) => ({
+        ...t,
+        condition_config: parseJsonSafe(t.condition_config, {}),
+        notification_channels: parseJsonSafe(t.notification_channels, ['in_app']),
+      })),
+    });
+  });
+
+  // First-priority website spotlight data (content, images, videos, audio, changes, runs)
+  router.get('/sources/:id/spotlight', (req: Request, res: Response) => {
+    const db = getDb();
+    const id = parsePositiveId(String(req.params.id));
+    if (!id) {
+      res.status(400).json({ error: 'Invalid website ID.' });
+      return;
+    }
+    const source = db
+      .prepare(
+        `SELECT s.*,
+                (SELECT COUNT(*) FROM collected_items ci WHERE ci.source_id = s.id) AS item_count,
+                (SELECT COUNT(*) FROM monitoring_tasks mt WHERE mt.source_id = s.id AND mt.is_active = 1) AS active_task_count
+         FROM sources s WHERE s.id = ?`
+      )
+      .get(id) as Record<string, any> | undefined;
+    if (!source) {
+      res.status(404).json({ error: 'Website not found.' });
+      return;
+    }
+
+    const tasks = db.prepare(`SELECT * FROM monitoring_tasks WHERE source_id = ?`).all(id) as Array<Record<string, any>>;
+    const recentRuns = db
+      .prepare(`SELECT * FROM collection_runs WHERE source_id = ? ORDER BY started_at DESC LIMIT 10`)
+      .all(id);
+    const itemsRaw = db
+      .prepare(
+        `SELECT ci.*, s.name AS source_name
+         FROM collected_items ci
+         LEFT JOIN sources s ON s.id = ci.source_id
+         WHERE ci.source_id = ?
+         ORDER BY ci.last_seen_at DESC, ci.id DESC
+         LIMIT 50`
+      )
+      .all(id) as Array<Record<string, any>>;
+    const changesRaw = db
+      .prepare(
+        `SELECT c.*, s.name AS source_name, ci.title AS item_title, ci.canonical_url AS item_url
+         FROM change_events c
+         LEFT JOIN sources s ON s.id = c.source_id
+         LEFT JOIN collected_items ci ON ci.id = c.item_id
+         WHERE c.source_id = ?
+         ORDER BY c.detected_at DESC
+         LIMIT 20`
+      )
+      .all(id) as Array<Record<string, any>>;
+
+    const items: Array<Record<string, any>> = itemsRaw.map((item) => ({
+      ...item,
+      normalized_data: parseJsonSafe<Record<string, any>>(item.normalized_data, {}),
+    }));
+
+    const seenImages = new Set<string>();
+    const seenVideos = new Set<string>();
+    const seenAudio = new Set<string>();
+    const images: Array<{ url: string; itemTitle: string; itemUrl: string }> = [];
+    const videos: Array<{
+      url: string;
+      kind: 'video' | 'embed';
+      poster?: string;
+      title?: string;
+      itemTitle: string;
+      itemUrl: string;
+    }> = [];
+    const audio: Array<{ url: string; itemTitle: string; itemUrl: string }> = [];
+
+    for (const it of items) {
+      const nd = it.normalized_data || {};
+      const candImages: string[] = [];
+      if (typeof nd.image_url === 'string' && nd.image_url) candImages.push(nd.image_url);
+      if (Array.isArray(nd.media_images)) {
+        for (const u of nd.media_images) {
+          if (typeof u === 'string' && u) candImages.push(u);
+        }
+      }
+      for (const imgUrl of candImages) {
+        if (!seenImages.has(imgUrl)) {
+          seenImages.add(imgUrl);
+          images.push({ url: imgUrl, itemTitle: it.title, itemUrl: it.canonical_url });
+        }
+      }
+
+      if (Array.isArray(nd.media_videos)) {
+        for (const v of nd.media_videos) {
+          if (v && typeof v.url === 'string' && !seenVideos.has(v.url)) {
+            seenVideos.add(v.url);
+            videos.push({
+              url: v.url,
+              kind: v.kind === 'embed' ? 'embed' : 'video',
+              poster: typeof v.poster === 'string' ? v.poster : undefined,
+              title: typeof v.title === 'string' ? v.title : it.title,
+              itemTitle: it.title,
+              itemUrl: it.canonical_url,
+            });
+          }
+        }
+      }
+
+      if (Array.isArray(nd.media_audio)) {
+        for (const aUrl of nd.media_audio) {
+          if (typeof aUrl === 'string' && aUrl && !seenAudio.has(aUrl)) {
+            seenAudio.add(aUrl);
+            audio.push({ url: aUrl, itemTitle: it.title, itemUrl: it.canonical_url });
+          }
+        }
+      }
+    }
+
+    res.json({
+      source: {
+        ...source,
+        extraction_config: parseJsonSafe(source.extraction_config, {}),
+        ignored_selectors: parseJsonSafe(source.ignored_selectors, []),
+      },
+      tasks: tasks.map((t) => ({
+        ...t,
+        condition_config: parseJsonSafe(t.condition_config, {}),
+        notification_channels: parseJsonSafe(t.notification_channels, ['in_app']),
+      })),
+      recentRuns,
+      items,
+      recentChanges: changesRaw.map((c) => ({
+        ...c,
+        diff_details: parseJsonSafe(c.diff_details, {}),
+      })),
+      media: {
+        images,
+        videos,
+        audio,
+      },
     });
   });
 
@@ -529,7 +1297,33 @@ export function createApiRouter() {
       nextUrl = check.normalizedUrl;
     }
 
-    const now = new Date().toISOString();
+      if (body.source_type !== undefined) {
+        const validTypes = new Set([
+          'auto',
+          'html',
+          'html_list',
+          'html_table',
+          'rss',
+          'atom',
+          'sitemap',
+          'json',
+          'api',
+          'browser',
+        ]);
+        if (!validTypes.has(body.source_type)) {
+          res.status(400).json({ error: `Unsupported format "${body.source_type}".` });
+          return;
+        }
+      }
+      if (body.module_slug !== undefined) {
+        const modExists = db.prepare(`SELECT slug FROM modules WHERE slug = ?`).get(body.module_slug);
+        if (!modExists) {
+          res.status(400).json({ error: `Unknown category "${body.module_slug}".` });
+          return;
+        }
+      }
+
+      const now = new Date().toISOString();
     db.prepare(
       `UPDATE sources
        SET name = ?, description = ?, url = ?, source_type = ?, module_slug = ?, respect_robots = ?,
@@ -901,15 +1695,19 @@ export function createApiRouter() {
   router.get('/items/:id/history', (req: Request, res: Response) => {
     const db = getDb();
     const id = Number(req.params.id);
-    const item = db
+    const itemRaw = db
       .prepare(
         `SELECT ci.*, s.name AS source_name FROM collected_items ci LEFT JOIN sources s ON s.id = ci.source_id WHERE ci.id = ?`
       )
-      .get(id);
-    if (!item) {
+      .get(id) as Record<string, any> | undefined;
+    if (!itemRaw) {
       res.status(404).json({ error: 'Item not found.' });
       return;
     }
+    const item = {
+      ...itemRaw,
+      normalized_data: parseJsonSafe<Record<string, any>>(itemRaw.normalized_data, {}),
+    };
     const observations = db
       .prepare(`SELECT * FROM item_observations WHERE item_id = ? ORDER BY observed_at DESC LIMIT 50`)
       .all(id);
@@ -926,17 +1724,30 @@ export function createApiRouter() {
   // Price Tracker overview items + histories
   router.get('/price-tracker', (_req: Request, res: Response) => {
     const db = getDb();
-    const products = db
+    const productsRaw = db
       .prepare(
         `SELECT ci.*, s.name AS source_name,
                 (SELECT ph.previous_price FROM price_history ph WHERE ph.item_id = ci.id ORDER BY ph.observed_at DESC LIMIT 1) AS previous_price,
                 (SELECT ph.pct_change FROM price_history ph WHERE ph.item_id = ci.id ORDER BY ph.observed_at DESC LIMIT 1) AS pct_change
          FROM collected_items ci
          JOIN sources s ON s.id = ci.source_id
-         WHERE ci.module_slug IN ('price_tracker', 'competitor_monitor') OR ci.price_numeric IS NOT NULL
+         WHERE ci.module_slug IN (
+           'price_tracker',
+           'deals_coupons',
+           'stock_availability',
+           'real_estate',
+           'crypto_stocks',
+           'travel_flights',
+           'competitor_monitor'
+         ) OR ci.price_numeric IS NOT NULL
          ORDER BY ci.last_seen_at DESC`
       )
-      .all();
+      .all() as Array<Record<string, any>>;
+
+    const products = productsRaw.map((p) => ({
+      ...p,
+      normalized_data: parseJsonSafe<Record<string, any>>(p.normalized_data, {}),
+    }));
 
     const series = db
       .prepare(
@@ -1307,9 +2118,9 @@ export function createApiRouter() {
   });
 
   router.post('/exports/generate', (req: Request, res: Response) => {
-    const { format = 'csv', name = 'omniradar-dataset', filters = {} } = req.body || {};
-    if (!['csv', 'json', 'excel_xml'].includes(format)) {
-      res.status(400).json({ error: 'Format must be csv, json, or excel_xml.' });
+    const { format = 'readable_html', name = 'omniradar-saved-items', filters = {} } = req.body || {};
+    if (!['readable_html', 'txt', 'csv', 'json', 'excel_xml'].includes(format)) {
+      res.status(400).json({ error: 'Format must be readable_html, txt, csv, json, or excel_xml.' });
       return;
     }
 

@@ -12,38 +12,23 @@ import {
   X,
 } from 'lucide-react';
 import { api, toFriendlyErrorMessage } from '../api/client';
+import { CATEGORY_LABELS, friendlySourceType } from '../constants/categories';
 import type { CollectionRun, MonitoringTask, SourceRecord } from '../types/omniradar';
 import { formatTimestamp, StatusLabel } from './StatusText';
 
-const CATEGORY_LABELS: Record<string, string> = {
-  price_tracker: 'Price Drops',
-  job_monitor: 'Job Openings',
-  news_aggregator: 'News & Blogs',
-  website_changes: 'Page Changes',
-  competitor_monitor: 'Competitors',
-  research_monitor: 'Research Papers',
-  social_monitor: 'Discussions',
-  custom_monitor: 'Custom Watcher',
-  dataset_builder: 'Saved Data',
-};
-
-function friendlyType(sourceType: string): string {
-  switch (sourceType) {
-    case 'auto':
-      return 'Auto';
-    case 'html':
-      return 'Web Page';
-    case 'rss':
-      return 'RSS Feed';
-    case 'atom':
-      return 'Atom Feed';
-    case 'json':
-      return 'JSON Data';
-    case 'api':
-      return 'Open API';
-    default:
-      return sourceType.toUpperCase();
+function describeTaskConditions(t: MonitoringTask): string {
+  const c = t.condition_config || {};
+  const parts: string[] = [];
+  if (c.price_below) parts.push(`Price below $${c.price_below}`);
+  if (c.min_salary) parts.push(`Salary >= $${Number(c.min_salary).toLocaleString()}/yr`);
+  if (c.min_change_words) parts.push(`Ignore < ${c.min_change_words} words`);
+  if (c.min_drop_pct) {
+    const isSalary = t.module_slug === 'job_monitor' || t.module_slug === 'freelance_gigs';
+    parts.push(isSalary ? `Pay rise >= ${c.min_drop_pct}%` : `Drop >= ${c.min_drop_pct}%`);
   }
+  if (c.min_change_pct) parts.push(`Changes >= ${c.min_change_pct}%`);
+  if (c.keyword_match) parts.push(`Mentions: ${c.keyword_match}`);
+  return parts.length > 0 ? parts.join(' · ') : 'Any new items or changes';
 }
 
 interface SourcesViewProps {
@@ -226,7 +211,7 @@ export function SourcesView({ onOpenWizard, refreshTrigger, onDataChanged }: Sou
                   </td>
                   <td className="px-4 py-3 text-slate-700 dark:text-slate-300 whitespace-nowrap">
                     <span>{CATEGORY_LABELS[src.module_slug] || src.module_slug.replace(/_/g, ' ')}</span>
-                    <span className="text-slate-400 dark:text-slate-500"> · {friendlyType(src.source_type)}</span>
+                    <span className="text-slate-400 dark:text-slate-500"> · {friendlySourceType(src.source_type)}</span>
                   </td>
                   <td className="px-4 py-3">
                     <StatusLabel status={src.status === 'paused' ? 'paused' : src.health_status} />
@@ -539,13 +524,7 @@ export function TasksView({
                     Every {t.interval_minutes} min
                   </td>
                   <td className="px-4 py-3 text-slate-600 dark:text-slate-400">
-                    {t.condition_config?.price_below ? `Price below $${t.condition_config.price_below}` : ''}
-                    {t.condition_config?.min_drop_pct ? ` Drop at least ${t.condition_config.min_drop_pct}%` : ''}
-                    {t.condition_config?.keyword_match ? ` Mentions: ${t.condition_config.keyword_match}` : ''}
-                    {!t.condition_config?.price_below &&
-                      !t.condition_config?.min_drop_pct &&
-                      !t.condition_config?.keyword_match &&
-                      'Any new items or changes'}
+                    {describeTaskConditions(t)}
                   </td>
                   <td className="px-4 py-3">
                     <StatusLabel status={t.is_active ? t.last_status || 'active' : 'paused'} />

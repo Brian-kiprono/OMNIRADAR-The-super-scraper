@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   Bookmark,
+  BookOpen,
   Bot,
   Check,
   Database,
@@ -18,37 +19,30 @@ import {
   X,
 } from 'lucide-react';
 import { api, toFriendlyErrorMessage } from '../api/client';
+import { CATEGORIES, CATEGORY_LABELS } from '../constants/categories';
 import type { CollectedItem, IntegrationStatus, NotificationItem } from '../types/omniradar';
+import { EasySummaryModal, extractItemMedia, ResilientImage, SafeVideoPlayer } from './MediaViewers';
 import { formatTimestamp, StatusLabel } from './StatusText';
 
-const CATEGORY_LABELS: Record<string, string> = {
-  price_tracker: 'Price Drops',
-  job_monitor: 'Job Openings',
-  news_aggregator: 'News & Blogs',
-  website_changes: 'Page Changes',
-  competitor_monitor: 'Competitors',
-  research_monitor: 'Research Papers',
-  social_monitor: 'Discussions',
-  custom_monitor: 'Custom Watcher',
-  dataset_builder: 'Saved Data',
-};
-
 const FIELD_LABELS: Record<string, string> = {
-  id: 'Item ID',
+  id: 'Item Number',
   module_slug: 'Category',
-  source_name: 'Website Name',
+  source_name: 'Website',
   title: 'Title',
   price_numeric: 'Price',
   currency: 'Currency',
-  availability: 'Stock Status',
-  author: 'Author / Company',
+  availability: 'Availability',
+  author: 'Written By',
   location: 'Location',
-  canonical_url: 'Web Link',
-  summary: 'Summary',
+  canonical_url: 'Website Link',
+  summary: 'Short Summary',
+  full_content: 'Full Story & Details',
+  media_images: 'Pictures',
+  media_videos: 'Videos',
   published_at: 'Published Date',
   first_seen_at: 'First Found',
   last_seen_at: 'Last Checked',
-  observation_count: 'Times Seen',
+  observation_count: 'Times Checked',
 };
 
 function triggerDownload(blob: Blob, filename: string) {
@@ -74,6 +68,7 @@ export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number })
   const [savedOnly, setSavedOnly] = useState(false);
   const [loading, setLoading] = useState(() => !initialItems);
   const [refreshing, setRefreshing] = useState(false);
+  const [easySummaryOpen, setEasySummaryOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [selectedHistory, setSelectedHistory] = useState<Awaited<
     ReturnType<typeof api.getItemHistory>
@@ -111,17 +106,17 @@ export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number })
     void load(1, refreshTrigger > 0);
   }, [moduleFilter, sort, savedOnly, refreshTrigger]);
 
-  const handleBulkExport = async (format: 'csv' | 'json') => {
+  const handleBulkExport = async (format: 'readable_html' | 'txt' | 'csv') => {
     setError(null);
     try {
       const res = await api.generateExport({
         format,
-        name: `omniradar-saved-${moduleFilter || 'all'}`,
+        name: `what-omniradar-found-${moduleFilter || 'all'}`,
         filters: { moduleSlug: moduleFilter || undefined, search: search.trim() || undefined, savedOnly },
       });
       triggerDownload(res.blob, res.filename);
     } catch (err) {
-      setError(toFriendlyErrorMessage(err, 'Could not export saved items right now.'));
+      setError(toFriendlyErrorMessage(err, 'Could not download your saved items right now.'));
     }
   };
 
@@ -155,18 +150,34 @@ export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number })
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
           <button
+            type="button"
+            onClick={() => setEasySummaryOpen(true)}
+            disabled={items.length === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl border border-sky-200 dark:border-sky-500/40 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 disabled:opacity-50 whitespace-nowrap"
+          >
+            <BookOpen className="w-3.5 h-3.5" />
+            <span>Easy Read Summary</span>
+          </button>
+          <button
+            onClick={() => void handleBulkExport('readable_html')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Easy-Read Page</span>
+          </button>
+          <button
+            onClick={() => void handleBulkExport('txt')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Plain Text</span>
+          </button>
+          <button
             onClick={() => void handleBulkExport('csv')}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Download CSV</span>
-          </button>
-          <button
-            onClick={() => void handleBulkExport('json')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Download JSON</span>
+            <span>Spreadsheet</span>
           </button>
         </div>
       </div>
@@ -202,14 +213,11 @@ export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number })
           className="px-3 py-2 text-xs bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200"
         >
           <option value="">All Categories</option>
-          <option value="price_tracker">Price Drops</option>
-          <option value="job_monitor">Job Openings</option>
-          <option value="news_aggregator">News & Blogs</option>
-          <option value="website_changes">Page Changes</option>
-          <option value="competitor_monitor">Competitors</option>
-          <option value="research_monitor">Research Papers</option>
-          <option value="social_monitor">Discussions</option>
-          <option value="custom_monitor">Custom Watchers</option>
+          {CATEGORIES.map((cat) => (
+            <option key={cat.slug} value={cat.slug}>
+              {cat.label}
+            </option>
+          ))}
         </select>
         <select
           value={sort}
@@ -357,6 +365,76 @@ export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number })
                 </button>
               </div>
 
+              {(() => {
+                const media = extractItemMedia(selectedHistory.item);
+                return (
+                  <div className="space-y-4">
+                    {media.fullContent && (
+                      <div className="space-y-1.5">
+                        <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">Extracted Content</h4>
+                        <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
+                          {media.fullContent}
+                        </p>
+                      </div>
+                    )}
+                    {media.images.length > 0 && (
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Scraped Images ({media.images.length})
+                        </h4>
+                        <div className="grid grid-cols-2 gap-2.5">
+                          {media.images.map((imgUrl, idx) => (
+                            <a
+                              key={idx}
+                              href={imgUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block aspect-video rounded-xl overflow-hidden border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-900"
+                            >
+                              <ResilientImage
+                                src={imgUrl}
+                                alt={`${selectedHistory.item.title} image ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                                fallbackClassName="w-full h-full"
+                              />
+                            </a>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {media.videos.length > 0 && (
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Videos ({media.videos.length})
+                        </h4>
+                        <div className="space-y-3">
+                          {media.videos.map((v, idx) => (
+                            <SafeVideoPlayer
+                              key={idx}
+                              video={{
+                                ...v,
+                                itemTitle: selectedHistory.item.title,
+                                itemUrl: selectedHistory.item.canonical_url,
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                    {media.audio.length > 0 && (
+                      <div className="space-y-2">
+                        <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          Audio ({media.audio.length})
+                        </h4>
+                        {media.audio.map((aUrl, idx) => (
+                          <audio key={idx} controls preload="none" src={aUrl} className="w-full h-9" />
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+
               <div>
                 <h4 className="text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
                   Check Timeline ({selectedHistory.observations.length})
@@ -384,22 +462,30 @@ export function DataExplorerView({ refreshTrigger }: { refreshTrigger: number })
           </motion.div>
         )}
       </AnimatePresence>
+
+      <EasySummaryModal
+        isOpen={easySummaryOpen}
+        title="Saved Items — Easy Summary"
+        items={items}
+        onClose={() => setEasySummaryOpen(false)}
+        onDownloadEasyFile={() => void handleBulkExport('readable_html')}
+      />
     </div>
   );
 }
 
 export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }) {
-  const [name, setName] = useState('my-omniradar-data');
-  const [format, setFormat] = useState<'csv' | 'json' | 'excel_xml'>('csv');
+  const [name, setName] = useState('what-omniradar-found');
+  const [format, setFormat] = useState<'readable_html' | 'txt' | 'csv' | 'json' | 'excel_xml'>('readable_html');
   const [moduleSlug, setModuleSlug] = useState('');
   const [deduplicate, setDeduplicate] = useState(true);
   const [selectedFields, setSelectedFields] = useState<string[]>([
-    'module_slug',
     'source_name',
+    'module_slug',
     'title',
     'price_numeric',
-    'currency',
     'availability',
+    'summary',
     'canonical_url',
     'last_seen_at',
   ]);
@@ -410,17 +496,19 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
   const [error, setError] = useState<string | null>(null);
 
   const ALL_FIELDS = [
-    'id',
-    'module_slug',
     'source_name',
+    'module_slug',
     'title',
     'price_numeric',
     'currency',
     'availability',
     'author',
     'location',
-    'canonical_url',
     'summary',
+    'full_content',
+    'media_images',
+    'media_videos',
+    'canonical_url',
     'published_at',
     'first_seen_at',
     'last_seen_at',
@@ -455,7 +543,7 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
     try {
       const res = await api.generateExport({
         format,
-        name: name.trim() || 'omniradar-data',
+        name: name.trim() || 'what-omniradar-found',
         filters: {
           moduleSlug: moduleSlug || undefined,
           fields: selectedFields,
@@ -464,11 +552,13 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
       });
       triggerDownload(res.blob, res.filename);
       setExportStatus(
-        `Downloaded ${res.filename}: ${res.totalRows} rows saved (${res.skippedRows} duplicate rows skipped).`
+        `Saved ${res.filename}! ${res.totalRows} ${res.totalRows === 1 ? 'item' : 'items'} ready to open${
+          res.skippedRows > 0 ? ` (${res.skippedRows} repeats removed)` : ''
+        }.`
       );
       await loadHistory();
     } catch (err) {
-      setError(toFriendlyErrorMessage(err, 'Could not create your export file right now.'));
+      setError(toFriendlyErrorMessage(err, 'Could not create your download file right now.'));
     } finally {
       setExporting(false);
     }
@@ -478,9 +568,9 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Download Spreadsheets & Data</h2>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Save Easy-to-Read Files</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400">
-            Choose which information to include and download clean files ready for Excel, Google Sheets, or any app.
+            Download everything you watched as a simple storybook-style page, plain note, or spreadsheet with clear everyday labels.
           </p>
         </div>
         <button
@@ -519,40 +609,41 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">Category</label>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">What to Save</label>
             <select
               value={moduleSlug}
               onChange={(e) => setModuleSlug(e.target.value)}
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
             >
               <option value="">Everything Saved</option>
-              <option value="price_tracker">Price Drops</option>
-              <option value="job_monitor">Job Openings</option>
-              <option value="news_aggregator">News & Blogs</option>
-              <option value="research_monitor">Research Papers</option>
-              <option value="competitor_monitor">Competitors</option>
-              <option value="custom_monitor">Custom Watchers</option>
+              {CATEGORIES.map((cat) => (
+                <option key={cat.slug} value={cat.slug}>
+                  {cat.label}
+                </option>
+              ))}
             </select>
           </div>
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1.5">
-              File Format
+              How Should It Open?
             </label>
             <select
               value={format}
               onChange={(e) => setFormat(e.target.value as any)}
               className="w-full px-3 py-2 text-xs bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-700 rounded-xl text-slate-900 dark:text-slate-100"
             >
-              <option value="csv">Spreadsheet (CSV for Excel / Sheets)</option>
-              <option value="excel_xml">Excel File (.xls)</option>
-              <option value="json">Structured Data (.json)</option>
+              <option value="readable_html">Easy-to-Read Page (.html — best for reading & printing)</option>
+              <option value="txt">Simple Text Note (.txt — opens in Notepad)</option>
+              <option value="csv">Spreadsheet Table (.csv — for Excel & Google Sheets)</option>
+              <option value="excel_xml">Excel Workbook (.xls)</option>
+              <option value="json">Structured File (.json)</option>
             </select>
           </div>
         </div>
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-2">
-            Columns to Include
+            Details to Include (for spreadsheets)
           </label>
           <div className="flex flex-wrap gap-2">
             {ALL_FIELDS.map((f) => (
@@ -580,7 +671,7 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
               onChange={(e) => setDeduplicate(e.target.checked)}
               className="rounded border-slate-300 dark:border-slate-600"
             />
-            <span>Remove duplicate website links automatically</span>
+            <span>Remove repeated links automatically</span>
           </label>
           <button
             onClick={() => void handleGenerate()}
@@ -588,7 +679,7 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 disabled:opacity-60 whitespace-nowrap"
           >
             {exporting ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileSpreadsheet className="w-4 h-4" />}
-            <span>{exporting ? 'Creating File...' : 'Create & Download File'}</span>
+            <span>{exporting ? 'Creating File...' : 'Download File'}</span>
           </button>
         </div>
 
@@ -609,9 +700,9 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
               <thead className="border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400">
                 <tr>
                   <th className="py-2 font-medium">File Name</th>
-                  <th className="py-2 font-medium">Format</th>
-                  <th className="py-2 font-medium text-right">Rows</th>
-                  <th className="py-2 font-medium text-right">Skipped</th>
+                  <th className="py-2 font-medium">File Type</th>
+                  <th className="py-2 font-medium text-right">Items</th>
+                  <th className="py-2 font-medium text-right">Repeats Removed</th>
                   <th className="py-2 font-medium text-right">Date</th>
                 </tr>
               </thead>
@@ -619,8 +710,14 @@ export function DatasetsView({ refreshTrigger = 0 }: { refreshTrigger?: number }
                 {history.map((h) => (
                   <tr key={h.id}>
                     <td className="py-2.5 text-slate-800 dark:text-slate-200 font-medium">{h.name}</td>
-                    <td className="py-2.5 font-mono-tabular text-slate-500 dark:text-slate-400 uppercase">
-                      {h.format}
+                    <td className="py-2.5 text-slate-500 dark:text-slate-400">
+                      {h.format === 'readable_html'
+                        ? 'Easy-Read Page'
+                        : h.format === 'txt'
+                          ? 'Plain Text'
+                          : h.format === 'excel_xml'
+                            ? 'Excel'
+                            : String(h.format || '').toUpperCase()}
                     </td>
                     <td className="py-2.5 text-right font-mono-tabular text-slate-800 dark:text-slate-200">
                       {h.total_rows}
@@ -678,11 +775,98 @@ export function ReportsView({ refreshTrigger = 0 }: { refreshTrigger?: number })
     void load(refreshTrigger > 0);
   }, [days, moduleSlug, refreshTrigger]);
 
-  const downloadReportJson = () => {
+  const escapeSimpleHtml = (v: string) =>
+    v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const downloadReadableSummary = (kind: 'html' | 'txt') => {
     if (!report) return;
-    const payload = aiBrief ? { ...report, aiExecutiveBrief: aiBrief } : report;
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-    triggerDownload(blob, `omniradar-summary-${days}d.json`);
+    const periodLabel = days === 1 ? 'Last 24 Hours' : `Last ${days} Days`;
+    const categoryLabel = moduleSlug
+      ? CATEGORY_LABELS[moduleSlug] || moduleSlug.replace(/_/g, ' ')
+      : 'All Categories';
+    const when = formatTimestamp(report.generatedAt);
+
+    if (kind === 'txt') {
+      const lines: string[] = [
+        '============================================================',
+        `OMNIRADAR ACTIVITY STORY (${periodLabel})`,
+        `Category: ${categoryLabel}`,
+        `Written on: ${when}`,
+        '============================================================',
+        '',
+        report.deterministicSummary,
+        '',
+      ];
+      if (aiBrief) {
+        lines.push('AI SUMMARY:', aiBrief.text, '');
+      }
+      lines.push('WHAT CHANGED:');
+      if (report.changesByType.length === 0) {
+        lines.push('  Nothing changed during this time.');
+      } else {
+        for (const c of report.changesByType) {
+          lines.push(`  - ${String(c.change_type).replace(/_/g, ' ')}: ${c.count} times`);
+        }
+      }
+      lines.push('');
+      lines.push('WEBSITES WITH PROBLEMS:');
+      if (report.failedRuns.length === 0) {
+        lines.push('  None! Every watched website worked smoothly.');
+      } else {
+        for (const f of report.failedRuns) {
+          lines.push(`  - ${f.source_name}: ${f.error_message || 'Could not reach site'}`);
+        }
+      }
+      const blob = new Blob([lines.join('\r\n')], { type: 'text/plain; charset=utf-8' });
+      triggerDownload(blob, `omniradar-story-${days}d.txt`);
+      return;
+    }
+
+    const changesListHtml =
+      report.changesByType.length === 0
+        ? `<p style="color:#475569">Nothing changed during this time.</p>`
+        : `<ul>${report.changesByType
+            .map(
+              (c) =>
+                `<li><strong>${escapeSimpleHtml(String(c.change_type).replace(/_/g, ' '))}</strong>: happened ${c.count} ${c.count === 1 ? 'time' : 'times'}</li>`
+            )
+            .join('')}</ul>`;
+
+    const issuesHtml =
+      report.failedRuns.length === 0
+        ? `<p style="color:#047857;font-weight:600">Everything ran smoothly — no problems at all!</p>`
+        : `<ul>${report.failedRuns
+            .map(
+              (f) =>
+                `<li><strong>${escapeSimpleHtml(f.source_name || 'Website')}</strong>: ${escapeSimpleHtml(f.error_message || 'Could not reach site')}</li>`
+            )
+            .join('')}</ul>`;
+
+    const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>OMNIRADAR Summary (${escapeSimpleHtml(periodLabel)})</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; background: #f6f8fb; color: #0f172a; padding: 28px 18px; line-height: 1.65; }
+  .wrap { max-width: 780px; margin: 0 auto; }
+  .box { background: #fff; border: 1px solid #e2e8f0; border-radius: 16px; padding: 22px 26px; margin-bottom: 16px; }
+  h1 { margin: 0 0 6px; font-size: 25px; }
+  h2 { margin: 0 0 10px; font-size: 18px; color: #0369a1; }
+  p, li { font-size: 15px; color: #334155; }
+  .btn { background: #0284c7; color: #fff; border: 0; border-radius: 10px; padding: 9px 16px; font-size: 14px; font-weight: 600; cursor: pointer; }
+  @media print { body { background: #fff; padding: 0; } .btn { display: none; } }
+</style></head>
+<body><div class="wrap">
+  <div class="box" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;">
+    <div><h1>Your OMNIRADAR Story</h1><p style="margin:0;color:#64748b">${escapeSimpleHtml(periodLabel)} · ${escapeSimpleHtml(categoryLabel)} · Saved ${escapeSimpleHtml(when)}</p></div>
+    <button class="btn" onclick="window.print()">Print or Save PDF</button>
+  </div>
+  <div class="box"><h2>The Big Picture</h2><p>${escapeSimpleHtml(report.deterministicSummary)}</p></div>
+  ${aiBrief ? `<div class="box"><h2>AI Helper Explanation</h2><p style="white-space:pre-wrap">${escapeSimpleHtml(aiBrief.text)}</p></div>` : ''}
+  <div class="box"><h2>What Changed</h2>${changesListHtml}</div>
+  <div class="box"><h2>Websites With Problems</h2>${issuesHtml}</div>
+</div></body></html>`;
+    const blob = new Blob([html], { type: 'text/html; charset=utf-8' });
+    triggerDownload(blob, `omniradar-story-${days}d.html`);
   };
 
   const handleGenerateAiDigest = async () => {
@@ -726,11 +910,11 @@ export function ReportsView({ refreshTrigger = 0 }: { refreshTrigger?: number })
             className="px-3 py-1.5 text-xs bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 rounded-xl text-slate-800 dark:text-slate-200"
           >
             <option value="">All Categories</option>
-            <option value="price_tracker">Price Drops</option>
-            <option value="job_monitor">Job Openings</option>
-            <option value="news_aggregator">News & Blogs</option>
-            <option value="research_monitor">Research Papers</option>
-            <option value="competitor_monitor">Competitors</option>
+            {CATEGORIES.map((cat) => (
+              <option key={cat.slug} value={cat.slug}>
+                {cat.label}
+              </option>
+            ))}
           </select>
           <button
             type="button"
@@ -750,11 +934,18 @@ export function ReportsView({ refreshTrigger = 0 }: { refreshTrigger?: number })
             <span>{aiLoading ? 'Writing...' : 'Create AI Summary'}</span>
           </button>
           <button
-            onClick={downloadReportJson}
+            onClick={() => downloadReadableSummary('html')}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 whitespace-nowrap shrink-0"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Save Easy-Read</span>
+          </button>
+          <button
+            onClick={() => downloadReadableSummary('txt')}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap shrink-0"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Save Copy</span>
+            <span>Save Text</span>
           </button>
         </div>
       </div>

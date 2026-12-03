@@ -10,6 +10,7 @@ import type {
   NotificationItem,
   SourceInspectionResponse,
   SourceRecord,
+  SourceSpotlightResponse,
   StarterTemplate,
   SuggestedRulesResponse,
 } from '../types/omniradar';
@@ -356,6 +357,10 @@ export const api = {
   getSourceDetails: (id: number) =>
     request<{ source: SourceRecord; runs: CollectionRun[]; tasks: MonitoringTask[] }>(`/api/sources/${id}`),
 
+  peekSourceSpotlight: (id: number) => peekCached<SourceSpotlightResponse>(`/api/sources/${id}/spotlight`),
+  getSourceSpotlight: (id: number, forceFresh = false) =>
+    request<SourceSpotlightResponse>(`/api/sources/${id}/spotlight`, undefined, forceFresh),
+
   testSource: (payload: Record<string, unknown>) =>
     request<SourceInspectionResponse>('/api/sources/test', {
       method: 'POST',
@@ -383,6 +388,8 @@ export const api = {
   getTasks: (forceFresh = false) => request<{ tasks: MonitoringTask[] }>('/api/tasks', undefined, forceFresh),
   createTask: (payload: Record<string, unknown>) =>
     request<{ task: MonitoringTask }>('/api/tasks', { method: 'POST', body: JSON.stringify(payload) }),
+  updateTask: (id: number, payload: Record<string, unknown>) =>
+    request<{ task: MonitoringTask }>(`/api/tasks/${id}`, { method: 'PATCH', body: JSON.stringify(payload) }),
   pauseTask: (id: number) => request(`/api/tasks/${id}/pause`, { method: 'POST' }),
   resumeTask: (id: number) => request(`/api/tasks/${id}/resume`, { method: 'POST' }),
   runTask: (id: number) => request<{ run: any }>(`/api/tasks/${id}/run`, { method: 'POST' }),
@@ -508,7 +515,11 @@ export const api = {
       }>;
     }>('/api/exports/history', undefined, forceFresh),
 
-  generateExport: async (payload: { format: 'csv' | 'json' | 'excel_xml'; name: string; filters: Record<string, unknown> }) => {
+  generateExport: async (payload: {
+    format: 'readable_html' | 'txt' | 'csv' | 'json' | 'excel_xml';
+    name: string;
+    filters: Record<string, unknown>;
+  }) => {
     try {
       const res = await fetchWithTimeout(
         `${API_BASE}/api/exports/generate`,
@@ -526,12 +537,18 @@ export const api = {
       const blob = await res.blob();
       const disposition = res.headers.get('content-disposition') || '';
       const match = disposition.match(/filename="([^"]+)"/);
-      const filename = match ? match[1] : `${payload.name}.${payload.format === 'excel_xml' ? 'xls' : payload.format}`;
+      const fallbackExt =
+        payload.format === 'excel_xml'
+          ? 'xls'
+          : payload.format === 'readable_html'
+            ? 'html'
+            : payload.format;
+      const filename = match ? match[1] : `${payload.name}.${fallbackExt}`;
       const totalRows = Number(res.headers.get('x-total-rows') || 0);
       const skippedRows = Number(res.headers.get('x-skipped-rows') || 0);
       return { blob, filename, totalRows, skippedRows };
     } catch (err) {
-      throw new Error(toFriendlyErrorMessage(err, 'Could not create your export file right now. Please try again.'));
+      throw new Error(toFriendlyErrorMessage(err, 'Could not create your download file right now. Please try again.'));
     }
   },
 
@@ -580,16 +597,25 @@ export const api = {
         quiet(api.getRuns());
         break;
       case 'price_tracker':
+      case 'deals_coupons':
+      case 'stock_availability':
+      case 'crypto_stocks':
+      case 'travel_flights':
         quiet(api.getPriceTracker());
         break;
       case 'website_changes':
       case 'competitor_monitor':
+      case 'software_releases':
         quiet(api.getChanges(section));
         break;
+      case 'real_estate':
       case 'job_monitor':
+      case 'freelance_gigs':
       case 'news_aggregator':
       case 'research_monitor':
       case 'social_monitor':
+      case 'events_tickets':
+      case 'gov_legal':
       case 'custom_monitor':
         quiet(api.getItems({ module: section, page_size: 40 }));
         break;

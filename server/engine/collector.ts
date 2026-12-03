@@ -267,7 +267,15 @@ export async function executeCollectionRun(params: {
           conditionCfg
         );
 
-        const normalizedFields = rec.image_url ? { ...rec.fields, image_url: rec.image_url } : rec.fields;
+        const normalizedFields: Record<string, unknown> = {
+          ...rec.fields,
+          ...(rec.image_url ? { image_url: rec.image_url } : {}),
+          ...(rec.media_images.length > 0 ? { media_images: rec.media_images } : {}),
+          ...(rec.media_videos.length > 0 ? { media_videos: rec.media_videos } : {}),
+          ...(rec.media_audio.length > 0 ? { media_audio: rec.media_audio } : {}),
+          ...(rec.favicon_url ? { favicon_url: rec.favicon_url } : {}),
+          ...(rec.full_content ? { full_content: rec.full_content } : {}),
+        };
 
         let itemId: number;
         if (!existing) {

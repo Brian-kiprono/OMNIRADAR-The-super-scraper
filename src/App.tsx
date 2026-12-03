@@ -3,20 +3,29 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   Bell,
   Briefcase,
+  Building2,
+  Calendar,
   Clock,
+  Coins,
   Database,
   FileBarChart2,
   FileDiff,
   FlaskConical,
   Globe,
   Home,
+  Landmark,
+  Laptop,
   Menu,
   Moon,
   Newspaper,
+  PackageCheck,
+  Percent,
+  Plane,
   Plug,
   Plus,
   Radar,
   RefreshCw,
+  Rocket,
   Settings,
   ShieldCheck,
   Sliders,
@@ -28,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import { api } from './api/client';
+import { CATEGORIES } from './constants/categories';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { ModuleWorkbenchView, PriceTrackerView, WebsiteChangesView } from './components/ModulesViews';
 import {
@@ -50,18 +60,36 @@ interface NavItem {
   group: 'Start' | 'What to Track' | 'Tools & Alerts';
 }
 
+const CATEGORY_ICONS: Record<string, typeof Home> = {
+  price_tracker: Tag,
+  deals_coupons: Percent,
+  stock_availability: PackageCheck,
+  real_estate: Building2,
+  crypto_stocks: Coins,
+  travel_flights: Plane,
+  competitor_monitor: TrendingUp,
+  job_monitor: Briefcase,
+  freelance_gigs: Laptop,
+  news_aggregator: Newspaper,
+  website_changes: FileDiff,
+  software_releases: Rocket,
+  research_monitor: FlaskConical,
+  social_monitor: Users,
+  events_tickets: Calendar,
+  gov_legal: Landmark,
+  custom_monitor: Sliders,
+};
+
 const NAV_ITEMS: NavItem[] = [
   { id: 'overview', label: 'Home', icon: Home, group: 'Start' },
   { id: 'sources', label: 'My Websites', icon: Globe, group: 'Start' },
   { id: 'tasks', label: 'Schedules', icon: Clock, group: 'Start' },
-  { id: 'price_tracker', label: 'Price Drops', icon: Tag, group: 'What to Track' },
-  { id: 'job_monitor', label: 'Job Openings', icon: Briefcase, group: 'What to Track' },
-  { id: 'news_aggregator', label: 'News & Blogs', icon: Newspaper, group: 'What to Track' },
-  { id: 'website_changes', label: 'Page Changes', icon: FileDiff, group: 'What to Track' },
-  { id: 'competitor_monitor', label: 'Competitors', icon: TrendingUp, group: 'What to Track' },
-  { id: 'research_monitor', label: 'Research Papers', icon: FlaskConical, group: 'What to Track' },
-  { id: 'social_monitor', label: 'Discussions', icon: Users, group: 'What to Track' },
-  { id: 'custom_monitor', label: 'Custom Watchers', icon: Sliders, group: 'What to Track' },
+  ...CATEGORIES.map((cat) => ({
+    id: cat.slug as NavSection,
+    label: cat.label,
+    icon: CATEGORY_ICONS[cat.slug] || Sliders,
+    group: 'What to Track' as const,
+  })),
   { id: 'data_explorer', label: 'Saved Items', icon: Table, group: 'Tools & Alerts' },
   { id: 'datasets', label: 'Download Data', icon: Database, group: 'Tools & Alerts' },
   { id: 'notifications', label: 'Alerts', icon: Bell, group: 'Tools & Alerts' },
@@ -126,119 +154,85 @@ export default function App() {
   const groups: Array<NavItem['group']> = ['Start', 'What to Track', 'Tools & Alerts'];
 
   const renderContent = () => {
-    switch (activeNav) {
-      case 'overview':
-        return (
-          <OverviewView
-            onNavigate={setActiveNav}
-            onOpenWizard={(tpl, url) => openWizardForModule(tpl?.module_slug || 'custom_monitor', tpl, url)}
-            refreshTrigger={refreshTrigger}
-            isDark={isDark}
-          />
-        );
-      case 'sources':
-        return (
-          <SourcesView
-            onOpenWizard={(editing) => (editing ? openWizardForEdit(editing) : openWizardForModule())}
-            refreshTrigger={refreshTrigger}
-            onDataChanged={triggerRefresh}
-          />
-        );
-      case 'tasks':
-        return <TasksView refreshTrigger={refreshTrigger} onDataChanged={triggerRefresh} />;
-      case 'price_tracker':
+    if (activeNav === 'overview') {
+      return (
+        <OverviewView
+          onNavigate={setActiveNav}
+          onOpenWizard={(tpl, url) => openWizardForModule(tpl?.module_slug || 'custom_monitor', tpl, url)}
+          onEditSource={openWizardForEdit}
+          onDataChanged={triggerRefresh}
+          refreshTrigger={refreshTrigger}
+          isDark={isDark}
+        />
+      );
+    }
+    if (activeNav === 'sources') {
+      return (
+        <SourcesView
+          onOpenWizard={(editing) => (editing ? openWizardForEdit(editing) : openWizardForModule())}
+          refreshTrigger={refreshTrigger}
+          onDataChanged={triggerRefresh}
+        />
+      );
+    }
+    if (activeNav === 'tasks') {
+      return <TasksView refreshTrigger={refreshTrigger} onDataChanged={triggerRefresh} />;
+    }
+    if (activeNav === 'data_explorer') {
+      return <DataExplorerView refreshTrigger={refreshTrigger} />;
+    }
+    if (activeNav === 'datasets') {
+      return <DatasetsView refreshTrigger={refreshTrigger} />;
+    }
+    if (activeNav === 'notifications') {
+      return <NotificationsView refreshTrigger={refreshTrigger} onDataChanged={triggerRefresh} />;
+    }
+    if (activeNav === 'reports') {
+      return <ReportsView refreshTrigger={refreshTrigger} />;
+    }
+    if (activeNav === 'integrations') {
+      return <IntegrationsView refreshTrigger={refreshTrigger} />;
+    }
+    if (activeNav === 'settings') {
+      return <SettingsView refreshTrigger={refreshTrigger} onDataChanged={triggerRefresh} />;
+    }
+
+    const cat = CATEGORIES.find((c) => c.slug === activeNav);
+    if (cat) {
+      if (cat.viewType === 'price') {
         return (
           <PriceTrackerView
+            moduleSlug={cat.slug}
+            title={cat.label}
+            description={cat.description}
             onOpenWizard={(mod) => openWizardForModule(mod)}
             refreshTrigger={refreshTrigger}
             isDark={isDark}
           />
         );
-      case 'website_changes':
+      }
+      if (cat.viewType === 'changes') {
         return (
           <WebsiteChangesView
-            moduleSlug="website_changes"
-            title="Page Changes"
-            description="See clear side-by-side differences whenever a page updates."
+            moduleSlug={cat.slug}
+            title={cat.label}
+            description={cat.description}
             onOpenWizard={(mod) => openWizardForModule(mod)}
             refreshTrigger={refreshTrigger}
           />
         );
-      case 'competitor_monitor':
-        return (
-          <WebsiteChangesView
-            moduleSlug="competitor_monitor"
-            title="Competitors"
-            description="Keep an eye on product launches, pricing updates, and announcements."
-            onOpenWizard={(mod) => openWizardForModule(mod)}
-            refreshTrigger={refreshTrigger}
-          />
-        );
-      case 'job_monitor':
-        return (
-          <ModuleWorkbenchView
-            moduleSlug="job_monitor"
-            title="Job Openings"
-            description="Collect new job posts from public career boards with zero duplicates."
-            onOpenWizard={(mod) => openWizardForModule(mod)}
-            refreshTrigger={refreshTrigger}
-          />
-        );
-      case 'news_aggregator':
-        return (
-          <ModuleWorkbenchView
-            moduleSlug="news_aggregator"
-            title="News & Blogs"
-            description="Read clean updates from your favorite news sites and blogs in one place."
-            onOpenWizard={(mod) => openWizardForModule(mod)}
-            refreshTrigger={refreshTrigger}
-          />
-        );
-      case 'research_monitor':
-        return (
-          <ModuleWorkbenchView
-            moduleSlug="research_monitor"
-            title="Research Papers"
-            description="Follow new open-access studies, summaries, and scientific articles."
-            onOpenWizard={(mod) => openWizardForModule(mod)}
-            refreshTrigger={refreshTrigger}
-          />
-        );
-      case 'social_monitor':
-        return (
-          <ModuleWorkbenchView
-            moduleSlug="social_monitor"
-            title="Discussions"
-            description="Keep up with public community boards and trending topic threads."
-            onOpenWizard={(mod) => openWizardForModule(mod)}
-            refreshTrigger={refreshTrigger}
-          />
-        );
-      case 'custom_monitor':
-        return (
-          <ModuleWorkbenchView
-            moduleSlug="custom_monitor"
-            title="Custom Watchers"
-            description="Watch any public store page, blog, feed, or data link your own way."
-            onOpenWizard={(mod) => openWizardForModule(mod)}
-            refreshTrigger={refreshTrigger}
-          />
-        );
-      case 'data_explorer':
-        return <DataExplorerView refreshTrigger={refreshTrigger} />;
-      case 'datasets':
-        return <DatasetsView refreshTrigger={refreshTrigger} />;
-      case 'notifications':
-        return <NotificationsView refreshTrigger={refreshTrigger} onDataChanged={triggerRefresh} />;
-      case 'reports':
-        return <ReportsView refreshTrigger={refreshTrigger} />;
-      case 'integrations':
-        return <IntegrationsView refreshTrigger={refreshTrigger} />;
-      case 'settings':
-        return <SettingsView refreshTrigger={refreshTrigger} onDataChanged={triggerRefresh} />;
-      default:
-        return null;
+      }
+      return (
+        <ModuleWorkbenchView
+          moduleSlug={cat.slug}
+          title={cat.label}
+          description={cat.description}
+          onOpenWizard={(mod) => openWizardForModule(mod)}
+          refreshTrigger={refreshTrigger}
+        />
+      );
     }
+    return null;
   };
 
   return (

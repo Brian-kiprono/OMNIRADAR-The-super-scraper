@@ -9,10 +9,13 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  ArrowDown,
+  ArrowRight,
   Bookmark,
+  BookOpen,
   Bot,
   ExternalLink,
-  Globe,
+  Eye,
   Loader2,
   Plus,
   RefreshCw,
@@ -23,6 +26,7 @@ import {
 } from 'lucide-react';
 import { api, toFriendlyErrorMessage } from '../api/client';
 import type { ChangeEvent, CollectedItem } from '../types/omniradar';
+import { EasySummaryModal, extractItemMedia, ItemDetailModal, ResilientImage } from './MediaViewers';
 import { formatTimestamp } from './StatusText';
 
 function ModuleAiInsightsPanel({ moduleSlug, label }: { moduleSlug: string; label: string }) {
@@ -99,10 +103,16 @@ function ModuleAiInsightsPanel({ moduleSlug, label }: { moduleSlug: string; labe
 }
 
 export function PriceTrackerView({
+  moduleSlug = 'price_tracker',
+  title = 'Price Drops',
+  description = 'Keep an eye on store product prices, stock status, and price history over time.',
   onOpenWizard,
   refreshTrigger,
   isDark = false,
 }: {
+  moduleSlug?: string;
+  title?: string;
+  description?: string;
   onOpenWizard: (moduleSlug: string) => void;
   refreshTrigger: number;
   isDark?: boolean;
@@ -114,6 +124,7 @@ export function PriceTrackerView({
   );
   const [loading, setLoading] = useState(() => !api.peekPriceTracker());
   const [refreshing, setRefreshing] = useState(false);
+  const [easySummaryOpen, setEasySummaryOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const load = async (forceFresh = false) => {
@@ -161,12 +172,20 @@ export function PriceTrackerView({
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">Price Drops</h2>
-          <p className="text-xs text-slate-500 dark:text-slate-400">
-            Keep an eye on store product prices, stock status, and price history over time.
-          </p>
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400">{description}</p>
         </div>
         <div className="flex items-center gap-2">
+          {products.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setEasySummaryOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 dark:border-sky-500/40 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Easy Read Summary</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void load(true)}
@@ -177,11 +196,11 @@ export function PriceTrackerView({
             <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
           <button
-            onClick={() => onOpenWizard('price_tracker')}
+            onClick={() => onOpenWizard(moduleSlug)}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 dark:hover:bg-sky-400 text-white dark:text-slate-950 whitespace-nowrap shrink-0"
           >
             <Plus className="w-4 h-4" />
-            <span>Track Product Price</span>
+            <span>Watch {title}</span>
           </button>
         </div>
       </div>
@@ -199,22 +218,22 @@ export function PriceTrackerView({
         </div>
       )}
 
-      {products.length > 0 && <ModuleAiInsightsPanel moduleSlug="price_tracker" label="Price Drops" />}
+      {products.length > 0 && <ModuleAiInsightsPanel moduleSlug={moduleSlug} label={title} />}
 
       {loading && products.length === 0 ? (
         <div className="h-56 rounded-xl bg-white dark:bg-[#111927] border border-slate-200 dark:border-slate-800 animate-pulse" />
       ) : products.length === 0 ? (
         <div className="p-10 rounded-2xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 text-center space-y-3">
-          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No products watched yet</p>
+          <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">No items watched yet</p>
           <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
-            Paste any public store product link and OMNIRADAR will automatically watch its price and stock for you.
+            Paste any public store product, listing, or price link and OMNIRADAR will automatically watch its price and availability for you.
           </p>
           <button
-            onClick={() => onOpenWizard('price_tracker')}
+            onClick={() => onOpenWizard(moduleSlug)}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 dark:bg-sky-500 text-white dark:text-slate-950"
           >
             <Plus className="w-4 h-4" />
-            <span>Add First Product</span>
+            <span>Add First Website</span>
           </button>
         </div>
       ) : (
@@ -335,6 +354,13 @@ export function PriceTrackerView({
           </div>
         </>
       )}
+
+      <EasySummaryModal
+        isOpen={easySummaryOpen}
+        title={`${title} — Easy Summary`}
+        items={products}
+        onClose={() => setEasySummaryOpen(false)}
+      />
     </div>
   );
 }
@@ -454,12 +480,23 @@ export function WebsiteChangesView({
               <p className="text-sm text-slate-800 dark:text-slate-200">{ch.summary}</p>
 
               {(ch.previous_value || ch.current_value) && (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-[1fr_auto_1fr] items-stretch gap-2.5 text-xs">
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800">
                     <div className="text-slate-500 dark:text-slate-400 font-medium mb-1">Before</div>
-                    <div className="text-rose-700 dark:text-rose-300/90 break-words">
-                      {ch.previous_value || '— (new item)'}
-                    </div>
+                    {ch.previous_value ? (
+                      <div className="text-rose-700 dark:text-rose-300/90 break-words">{ch.previous_value}</div>
+                    ) : (
+                      <div className="text-slate-600 dark:text-slate-400 italic break-words">
+                        First time spotted (nothing recorded before)
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    className="flex items-center justify-center text-sky-600 dark:text-sky-400"
+                    aria-hidden="true"
+                  >
+                    <ArrowRight className="w-4 h-4 hidden md:block" />
+                    <ArrowDown className="w-4 h-4 md:hidden" />
                   </div>
                   <div className="p-3 rounded-xl bg-slate-50 dark:bg-[#0B111B] border border-slate-200 dark:border-slate-800">
                     <div className="text-slate-500 dark:text-slate-400 font-medium mb-1">After</div>
@@ -497,7 +534,10 @@ export function ModuleWorkbenchView({
   const [savedOnly, setSavedOnly] = useState(false);
   const [loading, setLoading] = useState(() => !api.peekItems({ module: moduleSlug, page_size: 40 }));
   const [refreshing, setRefreshing] = useState(false);
+  const [easySummaryOpen, setEasySummaryOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [detailItem, setDetailItem] = useState<CollectedItem | null>(null);
+  const [detailMode, setDetailMode] = useState<'easy' | 'full'>('easy');
 
   const load = async (forceFresh = false) => {
     const queryParams = {
@@ -560,6 +600,16 @@ export function ModuleWorkbenchView({
           <p className="text-xs text-slate-500 dark:text-slate-400">{description}</p>
         </div>
         <div className="flex items-center gap-2">
+          {items.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setEasySummaryOpen(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 text-xs font-semibold rounded-xl border border-sky-200 dark:border-sky-500/40 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 whitespace-nowrap shrink-0"
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Easy Read Summary</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void load(true)}
@@ -645,28 +695,21 @@ export function ModuleWorkbenchView({
       ) : (
         <div className="divide-y divide-slate-100 dark:divide-slate-800/80 rounded-xl bg-white dark:bg-[#111927] border border-slate-200/90 dark:border-slate-800 shadow-xs">
           {items.map((item) => {
-            const thumb = item.normalized_data?.image_url as string | undefined;
+            const media = extractItemMedia(item);
+            const thumb = media.images[0] || null;
             return (
               <div
                 key={item.id}
                 className="p-4 hover:bg-slate-50/70 dark:hover:bg-slate-900/40 flex flex-col sm:flex-row sm:items-start justify-between gap-3 transition-colors"
               >
                 <div className="flex items-start gap-3 min-w-0">
-                  {thumb ? (
-                    <img
-                      src={thumb}
-                      alt=""
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).style.display = 'none';
-                      }}
-                      className="w-11 h-11 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100 dark:bg-slate-800 mt-0.5"
-                    />
-                  ) : (
-                    <div className="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800/80 flex items-center justify-center text-slate-400 shrink-0 mt-0.5">
-                      <Globe className="w-4 h-4" />
-                    </div>
-                  )}
+                  <ResilientImage
+                    src={thumb}
+                    alt={item.title}
+                    kind="site"
+                    className="w-12 h-12 rounded-lg object-cover border border-slate-200 dark:border-slate-700 shrink-0 bg-slate-100 dark:bg-slate-800 mt-0.5"
+                    fallbackClassName="w-10 h-10 rounded-lg border border-slate-200 dark:border-slate-800 shrink-0 mt-0.5"
+                  />
 
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
@@ -685,6 +728,20 @@ export function ModuleWorkbenchView({
                         <>
                           <span aria-hidden="true">·</span>
                           <span>{item.location}</span>
+                        </>
+                      )}
+                      {media.videos.length > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="text-sky-600 dark:text-sky-400 font-medium">
+                            {media.videos.length} video
+                          </span>
+                        </>
+                      )}
+                      {media.images.length > 1 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{media.images.length} images</span>
                         </>
                       )}
                     </div>
@@ -708,11 +765,37 @@ export function ModuleWorkbenchView({
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0 sm:pt-1">
-                  {item.price_numeric !== null && (
+                  {item.price_numeric !== null ? (
                     <span className="font-mono-tabular text-xs font-bold text-emerald-700 dark:text-emerald-400 mr-1">
                       {item.currency || 'USD'} {item.price_numeric.toFixed(2)}
                     </span>
-                  )}
+                  ) : item.normalized_data?.salary ? (
+                    <span className="font-mono-tabular text-xs font-bold text-emerald-700 dark:text-emerald-400 mr-1">
+                      {item.normalized_data.salary}
+                    </span>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailMode('easy');
+                      setDetailItem(item);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-semibold rounded-lg border border-sky-200 dark:border-sky-500/40 bg-sky-50 dark:bg-sky-500/10 text-sky-700 dark:text-sky-300 hover:bg-sky-100 dark:hover:bg-sky-500/20 whitespace-nowrap"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>Easy Read</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDetailMode('full');
+                      setDetailItem(item);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>Details</span>
+                  </button>
                   <button
                     onClick={() => markRead(item)}
                     className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
@@ -736,6 +819,19 @@ export function ModuleWorkbenchView({
           })}
         </div>
       )}
+
+      <ItemDetailModal
+        item={detailItem}
+        initialMode={detailMode}
+        onClose={() => setDetailItem(null)}
+        onToggleSaved={toggleSaved}
+      />
+      <EasySummaryModal
+        isOpen={easySummaryOpen}
+        title={`${title} — Easy Summary`}
+        items={items}
+        onClose={() => setEasySummaryOpen(false)}
+      />
     </div>
   );
 }

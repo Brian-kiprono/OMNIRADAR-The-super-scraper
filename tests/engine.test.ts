@@ -7,7 +7,13 @@ import { detectChanges } from '../server/engine/changeDetector.ts';
 import { buildDatasetExport, validateAndRestoreDatabase } from '../server/engine/exporter.ts';
 import { inspectPageStructure, runExtraction } from '../server/engine/extractor.ts';
 import { safeFetch } from '../server/engine/fetcher.ts';
-import { computeContentHash, computeStableKey, normalizeUrl, parsePriceValue } from '../server/engine/normalizer.ts';
+import {
+  computeContentHash,
+  computeStableKey,
+  normalizeUrl,
+  parsePriceValue,
+  parseSalaryValue,
+} from '../server/engine/normalizer.ts';
 import { dispatchNotification } from '../server/engine/notifications.ts';
 import { createApiRouter } from '../server/routes/api.ts';
 import { isPathAllowedByRules, parseRobotsTxt } from '../server/security/robots.ts';
@@ -238,10 +244,28 @@ describe('OMNIRADAR Extraction, Normalization, Deduplication & Change Detection'
     expect(dupNotif.created).toBe(true);
     expect(dupNotif2.deduplicated).toBe(true);
 
-    // CSV Export with formula injection neutralization
+    // CSV Export with UTF-8 BOM, friendly headers, and formula injection neutralization
     const csvExport = buildDatasetExport('csv', 'test-export', { moduleSlug: 'price_tracker' });
     expect(csvExport.totalRows).toBe(1);
+    expect(csvExport.content.startsWith('\uFEFFWebsite,Category,Title,Price')).toBe(true);
     expect(csvExport.content).toContain("'=Formula Injection Guard Product");
+
+    // Kid-friendly Easy-Read HTML & Plain Text exports with zero raw snake_case headers
+    const htmlExport = buildDatasetExport('readable_html', 'kids-story', { moduleSlug: 'price_tracker' });
+    expect(htmlExport.mimeType).toContain('text/html');
+    expect(htmlExport.filename).toBe('kids-story.html');
+    expect(htmlExport.content).toContain('What OMNIRADAR Found for You');
+    expect(htmlExport.content).toContain('Price Drops');
+    expect(htmlExport.content).toContain('Print or Save as PDF');
+    expect(htmlExport.content).not.toContain('price_tracker');
+
+    const txtExport = buildDatasetExport('txt', 'kids-note', { moduleSlug: 'price_tracker' });
+    expect(txtExport.mimeType).toContain('text/plain');
+    expect(txtExport.filename).toBe('kids-note.txt');
+    expect(txtExport.content).toContain('WHAT OMNIRADAR FOUND FOR YOU');
+    expect(txtExport.content).toContain('From: Monitor (Price Drops)');
+    expect(txtExport.content).toContain('Price: USD 420.00');
+    expect(txtExport.content).not.toContain('module_slug');
 
     // Reject invalid restore payload
     const badRestore = validateAndRestoreDatabase(Buffer.from('not-a-sqlite-file'));
@@ -277,6 +301,100 @@ describe('OMNIRADAR Extraction, Normalization, Deduplication & Change Detection'
     );
     expect(changes[0].changeType).toBe('price_drop');
     expect(changes[0].shouldNotify).toBe(false); // 5% drop < 10% threshold
+  });
+
+  it('extracts HTML tables and XML sitemaps and parses salary & content thresholds', () => {
+    // 1. Salary parsing ($120k, ranges, hourly)
+    expect(parseSalaryValue('Senior Engineer ($95k - $130k remote)').maxAnnual).toBe(130000);
+    expect(parseSalaryValue('$55/hr contract').maxAnnual).toBe(55 * 2080);
+
+    // 2. html_table extraction
+    const tableHtml = `
+      <html><body><table>
+        <thead><tr><th>Role</th><th>Salary</th></tr></thead>
+        <tbody>
+          <tr><td><a href="/jobs/1">Backend Engineer</a></td><td>$140,000</td></tr>
+          <tr><td><a href="/jobs/2">Support Specialist</a></td><td>$55,000</td></tr>
+        </tbody>
+      </table></body></html>
+    `;
+    const tblRes = runExtraction(tableHtml, 'text/html', 'https://careers.example.com', 'html_table', 'job_monitor');
+    expect(tblRes.records).toHaveLength(2);
+    expect(tblRes.records[0].title).toBe('Backend Engineer');
+    expect(tblRes.records[0].fields.salary_max_annual).toBe('140000');
+
+    // 3. sitemap extraction
+    const sitemapXml = `<?xml version="1.0" encoding="UTF-8"?>
+      <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+        <url><loc>https://blog.example.com/posts/new-release-guide</loc><lastmod>2026-12-01</lastmod></url>
+      </urlset>`;
+    const smRes = runExtraction(sitemapXml, 'application/xml', 'https://blog.example.com/sitemap.xml', 'sitemap', 'news_aggregator');
+    expect(smRes.detectedType).toBe('sitemap');
+    expect(smRes.records).toHaveLength(1);
+    expect(smRes.records[0].title).toBe('new release guide');
+
+    // 4. Job salary alert filter
+    const highPayJob = detectChanges(
+      null,
+      {
+        title: 'Staff Python Engineer ($150,000)',
+        summary: 'Remote',
+        content_hash: 'h1',
+        price_numeric: null,
+        currency: null,
+        availability: null,
+        raw_excerpt: 'Staff Python Engineer $150,000',
+        fields: {},
+      },
+      'job_monitor',
+      { min_salary: 120000 }
+    );
+    expect(highPayJob[0].shouldNotify).toBe(true);
+
+    const lowPayJob = detectChanges(
+      null,
+      {
+        title: 'Junior Intern ($45,000)',
+        summary: 'Remote',
+        content_hash: 'h2',
+        price_numeric: null,
+        currency: null,
+        availability: null,
+        raw_excerpt: 'Junior Intern $45,000',
+        fields: {},
+      },
+      'job_monitor',
+      { min_salary: 120000 }
+    );
+    expect(lowPayJob[0].shouldNotify).toBe(false);
+
+    // 5. Content word + percentage threshold ignores tiny edits
+    const tinyEdit = detectChanges(
+      {
+        id: 5,
+        title: 'Policy Page',
+        summary: 'Terms and conditions for annual membership renewal across all regions',
+        content_hash: 'old-hash',
+        price_numeric: null,
+        currency: null,
+        availability: null,
+        raw_excerpt: 'Terms and conditions for annual membership renewal across all regions and departments today',
+        normalized_data: '{}',
+      },
+      {
+        title: 'Policy Page',
+        summary: 'Terms and conditions for annual membership renewal across all regions',
+        content_hash: 'new-hash',
+        price_numeric: null,
+        currency: null,
+        availability: null,
+        raw_excerpt: 'Terms and conditions for annual membership renewal across all regions and departments updated',
+        fields: {},
+      },
+      'website_changes',
+      { min_change_words: 10, min_change_pct: 25 }
+    );
+    expect(tinyEdit[0].shouldNotify).toBe(false);
   });
 });
 
@@ -345,7 +463,7 @@ describe('OMNIRADAR Universal AI Runtime & API Routes', () => {
       const healthRes = await fetch(`${base}/api/health`);
       expect(healthRes.status).toBe(200);
       const healthJson = (await healthRes.json()) as { modules_loaded: number };
-      expect(healthJson.modules_loaded).toBe(9);
+      expect(healthJson.modules_loaded).toBeGreaterThanOrEqual(18);
 
       const aiStatusRes = await fetch(`${base}/api/ai/status`);
       expect(aiStatusRes.status).toBe(200);
@@ -435,6 +553,162 @@ describe('OMNIRADAR Universal AI Runtime & API Routes', () => {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
+
+  it('extracts images, videos, embeds, audio, and full content universally and serves /api/sources/:id/spotlight', async () => {
+    const htmlWithMedia = `
+      <html>
+        <head>
+          <title>Creator Studio Launch</title>
+          <link rel="icon" href="/favicon.ico" />
+          <meta property="og:image" content="https://cdn.example.com/hero.jpg" />
+          <meta property="og:video" content="https://cdn.example.com/launch.mp4" />
+        </head>
+        <body>
+          <main>
+            <h1>Creator Studio Launch</h1>
+            <p>Full product walkthrough with gallery images, embedded demo video, and podcast clip.</p>
+            <img src="https://cdn.example.com/gallery-1.jpg" alt="Gallery 1" />
+            <img srcset="https://cdn.example.com/small.jpg 400w, https://cdn.example.com/large.jpg 1200w" alt="Large" />
+            <video poster="https://cdn.example.com/poster.jpg"><source src="https://cdn.example.com/demo.webm" type="video/webm" /></video>
+            <iframe src="https://www.youtube.com/watch?v=dQw4w9WgXcQ"></iframe>
+            <audio src="https://cdn.example.com/episode-1.mp3"></audio>
+          </main>
+        </body>
+      </html>
+    `;
+    const htmlMediaRes = runExtraction(htmlWithMedia, 'text/html', 'https://creator.example.com/post', 'auto', 'custom_monitor');
+    expect(htmlMediaRes.records).toHaveLength(1);
+    const rec = htmlMediaRes.records[0];
+    expect(rec.media_images).toContain('https://cdn.example.com/hero.jpg');
+    expect(rec.media_images).toContain('https://cdn.example.com/gallery-1.jpg');
+    expect(rec.media_images).toContain('https://cdn.example.com/large.jpg');
+    expect(rec.media_videos.some((v) => v.url === 'https://cdn.example.com/launch.mp4' && v.kind === 'video')).toBe(true);
+    expect(rec.media_videos.some((v) => v.url === 'https://cdn.example.com/demo.webm' && v.kind === 'video')).toBe(true);
+    expect(rec.media_videos.some((v) => v.url === 'https://www.youtube.com/embed/dQw4w9WgXcQ' && v.kind === 'embed')).toBe(true);
+    expect(rec.media_audio).toContain('https://cdn.example.com/episode-1.mp3');
+    expect(rec.favicon_url).toBe('https://creator.example.com/favicon.ico');
+    expect(rec.full_content).toContain('Full product walkthrough');
+
+    // YouTube Atom feed extraction
+    const ytAtom = `<?xml version="1.0" encoding="UTF-8"?>
+      <feed xmlns="http://www.w3.org/2005/Atom" xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns:media="http://search.yahoo.com/mrss/">
+        <title>Science Channel</title>
+        <entry>
+          <yt:videoId>abc123XYZ99</yt:videoId>
+          <title>Deep Ocean Discovery</title>
+          <link rel="alternate" href="https://www.youtube.com/watch?v=abc123XYZ99"/>
+          <media:group>
+            <media:thumbnail url="https://i.ytimg.com/vi/abc123XYZ99/hqdefault.jpg"/>
+            <media:description>Exploring thermal vents.</media:description>
+          </media:group>
+        </entry>
+      </feed>`;
+    const ytRes = runExtraction(ytAtom, 'application/atom+xml', 'https://www.youtube.com/feeds/videos.xml?channel_id=1', 'atom', 'news_aggregator');
+    expect(ytRes.records).toHaveLength(1);
+    expect(ytRes.records[0].media_images).toContain('https://i.ytimg.com/vi/abc123XYZ99/hqdefault.jpg');
+    expect(ytRes.records[0].media_videos.some((v) => v.url === 'https://www.youtube.com/embed/abc123XYZ99' && v.kind === 'embed')).toBe(true);
+
+    // End-to-end collection deduplication + spotlight endpoint
+    const db = initializeDatabase(':memory:');
+    setDbForTesting(db);
+    const now = new Date().toISOString();
+    const sRes = db
+      .prepare(
+        `INSERT INTO sources (user_id, name, description, url, source_type, module_slug, status, health_status, respect_robots, extraction_config, created_at, updated_at)
+         VALUES (1, 'Studio Site', '', 'https://creator.example.com/post', 'auto', 'custom_monitor', 'active', 'unknown', 0, '{}', ?, ?)`
+      )
+      .run(now, now);
+    const sourceId = Number(sRes.lastInsertRowid);
+    const mockFetch = async () =>
+      new Response(htmlWithMedia, { status: 200, headers: { 'content-type': 'text/html' } });
+    const publicLookup = async () => [{ address: '93.184.216.34', family: 4 }];
+
+    const r1 = await executeCollectionRun({
+      sourceId,
+      fetchOptions: { respectRobots: false, fetchImpl: mockFetch as typeof fetch, lookupFn: publicLookup },
+    });
+    expect(r1.itemsDiscovered).toBe(1);
+
+    // Identical re-scrape stays deduplicated with 0 false change_events
+    const r2 = await executeCollectionRun({
+      sourceId,
+      fetchOptions: { respectRobots: false, fetchImpl: mockFetch as typeof fetch, lookupFn: publicLookup },
+    });
+    expect(r2.itemsUnchanged).toBe(1);
+    expect(r2.changesDetected).toBe(0);
+
+    const app = express();
+    app.use(express.json());
+    app.use('/api', createApiRouter());
+    const server = await new Promise<ReturnType<typeof app.listen>>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address();
+      const port = typeof addr === 'object' && addr ? addr.port : 0;
+      const spotRes = await fetch(`http://127.0.0.1:${port}/api/sources/${sourceId}/spotlight`);
+      expect(spotRes.status).toBe(200);
+      const spotJson = (await spotRes.json()) as {
+        source: { name: string };
+        items: Array<{ title: string }>;
+        media: { images: unknown[]; videos: unknown[]; audio: unknown[] };
+      };
+      expect(spotJson.source.name).toBe('Studio Site');
+      expect(spotJson.items).toHaveLength(1);
+      expect(spotJson.media.images.length).toBeGreaterThanOrEqual(3);
+      expect(spotJson.media.videos.length).toBeGreaterThanOrEqual(3);
+      expect(spotJson.media.audio.length).toBe(1);
+
+      const exportHtmlRes = await fetch(`http://127.0.0.1:${port}/api/exports/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ format: 'readable_html', name: 'my-easy-page', filters: { sourceId } }),
+      });
+      expect(exportHtmlRes.status).toBe(200);
+      expect(exportHtmlRes.headers.get('content-disposition')).toContain('filename="my-easy-page.html"');
+      const exportHtmlText = await exportHtmlRes.text();
+      expect(exportHtmlText).toContain('What OMNIRADAR Found for You');
+      expect(exportHtmlText).toContain('Creator Studio Launch');
+
+      // Expanded Website Directory contains 40+ sites including 15+ job boards
+      const tplRes = await fetch(`http://127.0.0.1:${port}/api/starter-templates`);
+      expect(tplRes.status).toBe(200);
+      const tplJson = (await tplRes.json()) as {
+        templates: Array<{ id: string; module_slug: string; category_group?: string }>;
+      };
+      expect(tplJson.templates.length).toBeGreaterThanOrEqual(40);
+      const jobSites = tplJson.templates.filter(
+        (t) => t.module_slug === 'job_monitor' || t.module_slug === 'freelance_gigs'
+      );
+      expect(jobSites.length).toBeGreaterThanOrEqual(15);
+
+      // Remote job JSON API extraction strips HTML, skips legal header, and formats salary range
+      const remoteJobJson = JSON.stringify([
+        { legal: 'Attribution notice object' },
+        {
+          id: 'job-99',
+          position: 'Senior TypeScript Engineer',
+          company: 'Acme Cloud',
+          company_logo: 'https://cdn.example.com/acme.png',
+          location: 'Worldwide',
+          salary_min: 120000,
+          salary_max: 160000,
+          url: 'https://remoteok.com/remote-jobs/99',
+          description: '<p>Build fast web tools. <strong>Fully remote</strong> anywhere.</p>',
+        },
+      ]);
+      const jsonJobRes = runExtraction(remoteJobJson, 'application/json', 'https://remoteok.com/api', 'json', 'job_monitor');
+      expect(jsonJobRes.records).toHaveLength(1);
+      expect(jsonJobRes.records[0].title).toBe('Senior TypeScript Engineer — Acme Cloud');
+      expect(jsonJobRes.records[0].author).toBe('Acme Cloud');
+      expect(jsonJobRes.records[0].location).toBe('Worldwide');
+      expect(jsonJobRes.records[0].fields.salary).toContain('120,000');
+      expect(jsonJobRes.records[0].summary).not.toContain('<p>');
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
+
 
 
