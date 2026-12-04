@@ -120,7 +120,8 @@ async function startServer() {
   startBackgroundScheduler();
 
   app.listen(config.apiPort, config.apiHost, () => {
-    console.log(`OMNIRADAR running at http://${config.apiHost}:${config.apiPort}`);
+    const browserHost = config.apiHost === '0.0.0.0' || config.apiHost === '::' ? 'localhost' : config.apiHost;
+    console.log(`OMNIRADAR running at http://${browserHost}:${config.apiPort}`);
   });
 }
 
